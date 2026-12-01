@@ -27,11 +27,20 @@ document.addEventListener('DOMContentLoaded', async function () {
                 stepsBody.innerHTML = '';
                 workflow.steps.sort((a, b) => a.step_order - b.step_order).forEach(step => {
                     const row = document.createElement('tr');
+                    const params = step.task_parameters || {};
+                    let target = '';
+                    if (params.task_type === 'python') {
+                        target = `${params.module}:${params.function}`;
+                    } else if (params.task_type === 'shell') {
+                        target = params.command;
+                    } else if (params.task_type === 'email') {
+                        target = `To: ${params.to_email}`;
+                    }
                     row.innerHTML = `
-                        <td>${step.step_order}</td>
+                        <td>${escapeHtml(step.step_order)}</td>
                         <td>${escapeHtml(step.name)}</td>
-                        <td><span class="badge bg-info">${escapeHtml(step.job_type)}</span></td>
-                        <td><code>${escapeHtml(step.target)}</code></td>
+                        <td><span class="badge bg-info">${escapeHtml(params.task_type)}</span></td>
+                        <td><code>${escapeHtml(target)}</code></td>
                     `;
                     stepsBody.appendChild(row);
                 });
@@ -41,11 +50,11 @@ document.addEventListener('DOMContentLoaded', async function () {
                 workflow.runs.sort((a, b) => new Date(b.start_time) - new Date(a.start_time)).forEach(run => {
                     const row = document.createElement('tr');
                     row.innerHTML = `
-                        <td>${run.id}</td>
-                        <td><span class="badge bg-${run.status === 'COMPLETED' ? 'success' : run.status === 'FAILED' ? 'danger' : 'warning'}">${run.status}</span></td>
+                        <td>${escapeHtml(run.id)}</td>
+                        <td><span class="badge bg-${run.status === 'COMPLETED' ? 'success' : run.status === 'FAILED' ? 'danger' : 'warning'}">${escapeHtml(run.status)}</span></td>
                         <td>${new Date(run.start_time).toLocaleString()}</td>
                         <td>${run.end_time ? new Date(run.end_time).toLocaleString() : 'N/A'}</td>
-                        <td><button class="btn btn-sm btn-primary btn-view-run-logs" data-run-id="${run.id}">ログ表示</button></td>
+                        <td><button class="btn btn-sm btn-primary btn-view-run-logs" data-run-id="${escapeHtml(run.id)}">ログ表示</button></td>
                     `;
                     runsBody.appendChild(row);
                 });

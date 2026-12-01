@@ -1,6 +1,9 @@
 import os
+from pathlib import Path
 import subprocess
 import sys
+
+from util.config_util import config
 
 from ..task_utils import task
 
@@ -19,6 +22,17 @@ def clone_or_pull_repo(repo_url: str) -> str:
         repo_url: The URL of the git repository to clone or pull.
     """
     cwd = os.getcwd()
+
+    # アプリ自身のリポジトリに対して git pull / git clone . を実行してしまう事故を防ぐため、
+    # work_dir 配下(ジョブの cwd 指定で移動済み)でない場合は実行しない。
+    work_dir = config.scheduler_work_dir
+    resolved_cwd = Path(cwd).resolve()
+    if resolved_cwd != work_dir and work_dir not in resolved_cwd.parents:
+        raise RuntimeError(
+            f"Refusing to run git operation outside of the work directory. "
+            f"Set the job's 'cwd' to a relative path within '{work_dir}'."
+        )
+
     git_dir = os.path.join(cwd, ".git")
 
     print(f"Executing git operation in working directory: {cwd}")

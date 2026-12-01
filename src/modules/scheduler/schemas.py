@@ -42,8 +42,22 @@ class PythonJobParams(BaseModel):
     function: str = Field(..., description="The function name to execute within the module")
     args: List[Any] = Field(default_factory=list, description="Positional arguments for the function")
     kwargs: Dict[str, Any] = Field(default_factory=dict, description="Keyword arguments for the function")
+    cwd: Optional[str] = Field(
+        default=None,
+        description="Working directory for the job. Must be a relative path within the project's work dir.",
+    )
 
     model_config = ConfigDict(extra="allow")
+
+    @field_validator("cwd")
+    def validate_cwd(cls, v: Optional[str]) -> Optional[str]:
+        # ShellJobParams.validate_cwd と同じ一次チェック。最終防御は実行時の
+        # config.resolve_sandboxed_path()。
+        if v is None:
+            return v
+        if _ABSOLUTE_PATH_PATTERN.match(v) or ".." in v:
+            raise ValueError('CWD must be a relative path and cannot contain "..".')
+        return v
 
     @model_validator(mode="before")
     @classmethod

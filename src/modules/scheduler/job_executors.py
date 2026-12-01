@@ -45,6 +45,22 @@ def _split_shell_command(command: str) -> list:
     return cleaned
 
 
+def _resolve_attachment_paths(paths: Optional[list]) -> list:
+    """
+    メール添付パスを work_dir 配下の絶対パスへ解決する。
+    サンドボックス外に解決されるパスが含まれる場合は ValueError を送出する。
+    """
+    resolved: list = []
+    for p in paths or []:
+        if not p:
+            continue
+        safe = config.resolve_sandboxed_path(p)
+        if safe is None:
+            raise ValueError(f"Attachment path '{p}' resolves outside of the sandboxed work directory.")
+        resolved.append(str(safe))
+    return resolved
+
+
 def _log_job_start(
     db: Session, job_id: str, command: str, workflow_run_id: Optional[int] = None
 ) -> models.ProcessExecutionLog:
@@ -76,6 +92,7 @@ def _execute_subprocess(
     cwd: Optional[str] = None,
     env: Optional[Dict[str, str]] = None,
     run_in_background: bool = False,
+    timeout: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Executes a command in a subprocess, handling path resolution and logging."""
     log_command = " ".join(command_to_run)
@@ -105,7 +122,14 @@ def _execute_subprocess(
             return {"stdout": "Process launched in background.", "stderr": "", "exit_code": 0}
 
         process = subprocess.run(
-            command_to_run, capture_output=True, text=True, check=False, shell=False, cwd=absolute_cwd, env=process_env
+            command_to_run,
+            capture_output=True,
+            text=True,
+            check=False,
+            shell=False,
+            cwd=absolute_cwd,
+            env=process_env,
+            timeout=timeout,
         )
         stdout = process.stdout.strip()
         stderr = process.stderr.strip()
@@ -119,6 +143,9 @@ def _execute_subprocess(
 
         return {"stdout": stdout, "stderr": stderr, "exit_code": exit_code}
 
+    except subprocess.TimeoutExpired:
+        logger.error(f"Command '{log_command}' timed out after {timeout} seconds.")
+        return {"stdout": "", "stderr": f"Command timed out after {timeout} seconds.", "exit_code": 124}
     except FileNotFoundError:
         cmd_name = command_to_run[0]
         logger.error(f"Command not found: {cmd_name}", exc_info=True)
@@ -132,7 +159,12 @@ def _execute_subprocess(
 
 
 def execute_shell_job(
-    job_id: str, task_params: dict, db: Optional[Session] = None, workflow_run_id: Optional[int] = None
+    job_id: str,
+    task_params: dict,
+    db: Optional[Session] = None,
+    workflow_run_id: Optional[int] = None,
+    timeout: Optional[int] = None,
+    run_in_background: bool = False,
 ) -> Dict[str, Any]:
     db_session = db if db else next(database.get_db())
     local_session = not db
@@ -145,7 +177,13 @@ def execute_shell_job(
 
             command_list = _split_shell_command(params.command)
 
-            result = _execute_subprocess(command_to_run=command_list, cwd=params.cwd, env=params.env)
+            result = _execute_subprocess(
+                command_to_run=command_list,
+                cwd=params.cwd,
+                env=params.env,
+                run_in_background=run_in_background,
+                timeout=timeout,
+            )
             if result["exit_code"] == 0:
                 logger.info(f"Shell job '{job_id}' completed successfully. Output:\n{result['stdout']}")
 
@@ -172,7 +210,11 @@ def execute_shell_job(
 
 
 def execute_python_job(
-    job_id: str, task_params: dict, db: Optional[Session] = None, workflow_run_id: Optional[int] = None
+    job_id: str,
+    task_params: dict,
+    db: Optional[Session] = None,
+    workflow_run_id: Optional[int] = None,
+    timeout: Optional[int] = None,
 ) -> Dict[str, Any]:
     db_session = db if db else next(database.get_db())
     local_session = not db
@@ -190,7 +232,9 @@ def execute_python_job(
             log_entry = _log_job_start(db_session, job_id, target_func_path, workflow_run_id=workflow_run_id)
 
             # Collect all non-standard params to be passed to the task function.
-            func_kwargs = {k: v for k, v in task_params.items() if k not in ["task_type", "module", "function", "args"]}
+            func_kwargs = {
+                k: v for k, v in task_params.items() if k not in ["task_type", "module", "function", "args", "cwd"]
+            }
 
             # Defensively handle cases where params might be incorrectly nested under a 'kwargs' key from the UI/DB.
             if len(func_kwargs) == 1 and "kwargs" in func_kwargs and isinstance(func_kwargs.get("kwargs"), dict):
@@ -213,7 +257,9 @@ def execute_python_job(
             wrapper_path = Path(__file__).parent.joinpath("python_job_wrapper.py")
             command_to_run = [sys.executable, str(wrapper_path), target_func_path, encoded_payload]
 
-            subprocess_result = _execute_subprocess(command_to_run=command_to_run)
+            subprocess_result = _execute_subprocess(
+                command_to_run=command_to_run, cwd=task_params.get("cwd"), timeout=timeout
+            )
 
             exit_code = int(subprocess_result["exit_code"])
             raw_stdout = str(subprocess_result["stdout"])
@@ -273,6 +319,8 @@ def execute_email_job(
                 email_kwargs = params.model_dump()
                 email_kwargs.pop("task_type", None)
                 email_kwargs["job_id"] = job_id
+                # 任意パスのファイルをメール添付で外部送信できないよう、work_dir 内に限定する
+                email_kwargs["image_paths"] = _resolve_attachment_paths(email_kwargs.get("image_paths"))
                 email_tasks.send_email_task(**email_kwargs)
                 result = {"stdout": "Email sent successfully.", "stderr": "", "exit_code": 0, "return_value": None}
                 _log_job_end(log_entry, exit_code=0, stdout="Email sent successfully.", stderr="")
@@ -353,6 +401,7 @@ def run_workflow(workflow_id: int, job_id: Optional[str] = None, db: Optional[Se
                         task_params=step.task_parameters,
                         db=db_session,
                         workflow_run_id=workflow_run.id,
+                        timeout=step.timeout,
                     )
                 elif task_type == "shell":
                     step_result = execute_shell_job(
@@ -360,6 +409,8 @@ def run_workflow(workflow_id: int, job_id: Optional[str] = None, db: Optional[Se
                         task_params=step.task_parameters,
                         db=db_session,
                         workflow_run_id=workflow_run.id,
+                        timeout=step.timeout,
+                        run_in_background=bool(step.run_in_background),
                     )
                 elif task_type == "email":
                     step_result = execute_email_job(
