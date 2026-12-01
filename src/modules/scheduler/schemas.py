@@ -43,7 +43,7 @@ class PythonJobParams(BaseModel):
     args: List[Any] = Field(default_factory=list, description="Positional arguments for the function")
     kwargs: Dict[str, Any] = Field(default_factory=dict, description="Keyword arguments for the function")
     cwd: Optional[str] = Field(
-        None,
+        default=None,
         description="Working directory for the job. Must be a relative path within the project's work dir.",
     )
 
