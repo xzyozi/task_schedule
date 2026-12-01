@@ -22,7 +22,7 @@
 *   **バックエンド**: Python 3.8+
 *   **スケジューリング**: APScheduler
 *   **API**: FastAPI
-*   **Web GUI**: Flask
+*   **Web GUI**: FastAPI + Jinja2 (Bootstrap 5)。APIと同一プロセスで提供
 *   **データベース/ORM**: SQLAlchemy
 *   **設定ファイル**: PyYAML (`jobs.yaml`), Pydantic (バリデーション)
 *   **ファイル監視**: Watchdog
@@ -52,7 +52,7 @@ pip install .[dev]
 task-scheduler
 ```
 
-デフォルトでは、FastAPIサーバーが `http://localhost:8000` で起動します。Web GUIは設定に応じて別のポート（例: `http://localhost:5012`）でアクセス可能になります。
+デフォルトでは、FastAPIサーバーが `http://localhost:8000` で起動します。Web GUIは同じサーバーの `http://localhost:8000/` で利用できます。既定では `127.0.0.1` で待ち受けます。変更する場合は `--host` を指定し、ネットワークへ公開する前に `API_KEY` を設定してください。開発時の自動リロードは `--reload` で有効にできます。
 
 ## 使用方法
 
@@ -110,6 +110,6 @@ Web GUIにブラウザでアクセスすることで、以下の操作を直感�
 - `src/`: アプリケーションのソースコード。
   - `src/core/`: データベース設定やCRUD処理などの中核コンポーネント。
   - `src/modules/scheduler/`: ジョブローダー、ルーター、タスクを含むAPSchedulerのメインロジック。
-  - `src/webgui/`: FlaskベースのWebインターフェース。
+  - `src/webgui/`: Jinja2/BootstrapによるWebインターフェース（FastAPIアプリに統合）。
 - `doc/`: プロジェクトの設計・アーキテクチャ関連ドキュメント。
 - `test/`: テストファイル。

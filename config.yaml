@@ -21,7 +21,7 @@ api:
 # --------------------------------------------------------------------------- #
 # Web GUI Configuration
 # --------------------------------------------------------------------------- #
-# Settings for the Flask-based web user interface.
+# Settings for the web user interface (served by the FastAPI app; used for CORS/base URL).
 # --------------------------------------------------------------------------- #
 webgui:
   # The protocol scheme for the web GUI (e.g., http, https).
