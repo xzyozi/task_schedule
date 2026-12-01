@@ -41,7 +41,15 @@ def set_sqlite_pragma(dbapi_connection: Any, connection_record: Any) -> None:
 )
 def _create_engine_with_retries() -> Engine:
     logger.info("Attempting to connect to the database...")
-    return create_engine(settings.DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 15})
+    # check_same_thread / timeout は SQLite 専用の引数。PostgreSQL 等に渡すと接続に失敗する。
+    connect_args: dict[str, Any] = {}
+    if settings.DATABASE_URL.startswith("sqlite"):
+        connect_args = {"check_same_thread": False, "timeout": 15}
+    new_engine = create_engine(settings.DATABASE_URL, connect_args=connect_args)
+    # create_engine は遅延接続のため、ここで接続確認しないと retry が機能しない。
+    with new_engine.connect():
+        pass
+    return new_engine
 
 
 def init_db() -> None:

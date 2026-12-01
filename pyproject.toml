@@ -20,6 +20,7 @@ dependencies = [
     "pyyaml",
     "pydantic[email]",
     "pydantic-settings",
+    "python-dotenv", # main.py が import している
     "fastapi",
     "uvicorn[standard]",
     "tenacity",
@@ -40,12 +41,14 @@ dev = [
 ]
 
 [project.scripts]
-# The entry point no longer needs 'src'
-task-scheduler = "scheduler.cli:main"
+# package-dir = src のため、パッケージ名は modules.scheduler から始まる
+task-scheduler = "modules.scheduler.cli:main"
 
 [tool.setuptools]
 # This tells setuptools that the packages are in the 'src' directory
 package-dir = {"" = "src"}
+# cli.py の uvicorn.run("main:app") がインストール後も import できるよう main.py を含める
+py-modules = ["main"]
 # Find packages automatically within the 'src' directory
 packages = {"find" = {where = ["src"]}}
 
