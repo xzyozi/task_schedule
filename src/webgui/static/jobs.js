@@ -286,7 +286,7 @@ document.addEventListener('DOMContentLoaded', async function () {
     function formatTrigger(trigger) {
         if (!trigger) return 'N/A';
         if (trigger.type === 'cron') {
-            return `Cron: ${trigger.minute || '*'} ${trigger.hour || '*'} * * ${trigger.day_of_week || '*'}`;
+            return `Cron: ${escapeHtml(trigger.minute || '*')} ${escapeHtml(trigger.hour || '*')} * * ${escapeHtml(trigger.day_of_week || '*')}`;
         }
         if (trigger.type === 'interval') {
             let parts = [];
@@ -295,7 +295,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             if (trigger.hours) parts.push(`${trigger.hours}h`);
             if (trigger.minutes) parts.push(`${trigger.minutes}m`);
             if (trigger.seconds) parts.push(`${trigger.seconds}s`);
-            return `Interval: ${parts.join(' ') || 'N/A'}`;
+            return `Interval: ${escapeHtml(parts.join(' ') || 'N/A')}`;
         }
         return 'Unknown';
     }
