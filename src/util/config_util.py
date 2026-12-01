@@ -31,7 +31,7 @@ class AppConfig:
         if self._config is None:
             if not Path(config_path).exists():
                 raise FileNotFoundError(f"Configuration file not found at: {config_path}")
-            with open(config_path, "r") as f:
+            with open(config_path, "r", encoding="utf-8") as f:
                 self._config = yaml.safe_load(f)
             self._config = self._replace_env_vars(self._config)
 
@@ -101,7 +101,7 @@ class AppConfig:
     @property
     def internal_api_key(self) -> Optional[str]:
         """
-        WebGUI(Flask)がバックエンドAPI(FastAPI)へのプロキシ時に使う内部用APIキー。
+        WebGUIがバックエンドAPI(FastAPI)へアクセスする際に使う内部用APIキー。
         api.api_key と同じ値を共有する。
         """
         return self.api_key

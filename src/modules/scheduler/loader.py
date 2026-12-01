@@ -100,18 +100,18 @@ def seed_db_from_yaml(yaml_path: str) -> None:
     logger.info(f"Seeding database from YAML file: {yaml_path}")
     db = next(database.get_db())
     try:
-        with open(yaml_path, "r") as f:
+        with open(yaml_path, "r", encoding="utf-8") as f:
             job_configs = yaml.safe_load(f)
 
         if not job_configs:
             logger.info("YAML file is empty. No jobs to seed.")
             return
 
-        logger.info(f"Found {len(job_configs)} jobs in YAML file.")  # DEBUG
+        logger.info(f"Found {len(job_configs)} jobs in YAML file.")
 
         for job_data in job_configs:
             try:
-                logger.info(f"Processing job: {job_data.get('id')}")  # DEBUG
+                logger.debug(f"Processing job: {job_data.get('id')}")
                 # Transform old format to new JobCreate schema
                 if "func" in job_data and job_data.get("job_type") == "python":
                     module, function = job_data["func"].rsplit(".", 1)

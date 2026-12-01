@@ -56,7 +56,7 @@ def get_timeline_data(db: Session = Depends(get_db)) -> List[schemas.TimelineIte
         return service.get_timeline_data(db)
     except Exception as e:
         logger.error(f"Error fetching timeline data: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to fetch timeline data")
 
 
 @router.get("/unified-jobs", response_model=List[schemas.UnifiedJobItem], tags=["Dashboard"])
