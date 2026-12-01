@@ -8,6 +8,8 @@ config.yaml の api.api_key (環境変数 API_KEY) が未設定の場合は認�
 無効化し、起動時に警告を出す（ローカル専用運用を前提とした緩和策）。
 """
 
+import secrets
+
 from fastapi import Header, HTTPException, status
 
 from util import logger_util
@@ -35,7 +37,8 @@ def verify_api_key(x_api_key: str | None = Header(default=None)) -> None:
             _warned_no_api_key = True
         return
 
-    if x_api_key != expected_key:
+    # タイミング攻撃対策として定数時間比較を使う
+    if x_api_key is None or not secrets.compare_digest(x_api_key.encode("utf-8"), expected_key.encode("utf-8")):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing API key.",
