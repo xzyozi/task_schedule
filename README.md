@@ -108,5 +108,5 @@ The web interface provides a user-friendly way to interact with the scheduler. N
   - `src/core/`: Core components like database configuration and CRUD operations.
   - `src/modules/scheduler/`: The main APScheduler logic, including the job loader, router, and tasks.
   - `src/webgui/`: The Jinja2/Bootstrap web interface (integrated into the FastAPI app).
-- `doc/`: Project design and architecture documents.
+- `docs/`: Project design and architecture documents.
 - `test/`: Test files.

@@ -111,5 +111,5 @@ Web GUIにブラウザでアクセスすることで、以下の操作を直感�
   - `src/core/`: データベース設定やCRUD処理などの中核コンポーネント。
   - `src/modules/scheduler/`: ジョブローダー、ルーター、タスクを含むAPSchedulerのメインロジック。
   - `src/webgui/`: Jinja2/BootstrapによるWebインターフェース（FastAPIアプリに統合）。
-- `doc/`: プロジェクトの設計・アーキテクチャ関連ドキュメント。
+- `docs/`: プロジェクトの設計・アーキテクチャ関連ドキュメント。
 - `test/`: テストファイル。
