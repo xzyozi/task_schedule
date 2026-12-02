@@ -81,8 +81,8 @@ UIの配色は、Bootstrap 5 のセマンティックカラー（意味的役割
 
 より詳細な画面遷移、各JSモジュールの通信仕様、およびテスト方針については以下の仕様書を参照してください。
 
-- **[TSK-DD-003 WebGUI画面詳細仕様書](file:///c:/Users/xzyoi/Desktop/python/task_schedule/doc/design/TSK-DD-003_WebGUI画面詳細仕様書.md)**: 各画面のコンポーネント構成、JS非同期通信、状態更新・エラーリカバリ仕様
-- **[TSK-TS-001 WebGUIおよびJSテスト方針仕様書](file:///c:/Users/xzyoi/Desktop/python/task_schedule/doc/test/TSK-TS-001_WebGUIおよびJSテスト方針仕様書.md)**: APIテスト、Playwright E2Eテストシナリオ、JS品質基準
+- **[TSK-DD-003 WebGUI画面詳細仕様書](./TSK-DD-003_WebGUI画面詳細仕様書.md)**: 各画面のコンポーネント構成、JS非同期通信、状態更新・エラーリカバリ仕様
+- **[TSK-TS-001 WebGUIおよびJSテスト方針仕様書](../test/TSK-TS-001_WebGUIおよびJSテスト方針仕様書.md)**: APIテスト、Playwright E2Eテストシナリオ、JS品質基準
 
 ## 7. 結論
 
