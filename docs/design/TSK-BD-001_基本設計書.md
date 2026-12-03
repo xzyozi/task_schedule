@@ -79,45 +79,39 @@
 
 変更なし。個々のタスクの定義。
 
-### 5.2. `WorkflowDefinition` (新規)
+### 5.2. `Workflow` / `WorkflowStep` (新規)
 
-複数のジョブを順次実行するシナリオの定義。
+複数のステップを順次実行するシナリオの定義。ワークフロー本体（`workflows` テーブル）と、ステップ（`workflow_steps` テーブル）の2つに分けて保存する。
 
-*   `id`: string (Primary Key) - ワークフローの一意の識別子
-*   `name`: string - ワークフローの表示名
-*   `description`: string (Optional) - ワークフローの説明
-*   `steps`: JSON - 実行するステップのリスト。各ステップは、`JobDefinition`のIDと、そのステップ固有のパラメータ（例: `args`, `kwargs`の上書き、エラーハンドリング設定）を含む辞書として定義されます。
-    *   例: `[{"job_id": "task_a", "on_fail": "stop"}, {"job_id": "task_b"}]`
-*   `created_at`: datetime
-*   `updated_at`: datetime
+各ステップは `JobDefinition` を参照せず、実行内容（`task_parameters`）を自身で持つ。列の定義は、TSK-DD-001 ワークフロー機能改造仕様書の「3. データベース設計」を正とする。
 
 ### 5.3. `WorkflowRun` (新規)
 
 実行中のシナリオのインスタンスと状態を追跡するためのモデル。
 
-*   `id`: string (Primary Key) - ワークフロー実行の一意の識別子
-*   `workflow_id`: string (Foreign Key to `WorkflowDefinition.id`) - 実行中のワークフローの定義
-*   `status`: string - ワークフローの現在の状態（例: `PENDING`, `RUNNING`, `SUCCESS`, `FAILED`, `STOPPED`）
-*   `current_step_index`: integer - 現在実行中のステップのインデックス
+*   `id`: integer (Primary Key) - ワークフロー実行の一意の識別子
+*   `workflow_id`: integer (Foreign Key to `workflows.id`) - 実行中のワークフローの定義
+*   `status`: string - ワークフローの現在の状態（`PENDING`, `RUNNING`, `COMPLETED`, `FAILED`）
+*   `current_step`: integer - 現在実行中のステップ番号
 *   `start_time`: datetime
 *   `end_time`: datetime (Optional)
-*   `last_error`: string (Optional) - 最後のステップで発生したエラーメッセージ
-*   `log_output`: JSON (Optional) - ワークフロー実行全体のログやサマリー
+
+各ステップのエラーと出力は、`WorkflowRun` には持たせず、`ProcessExecutionLog` に記録する。
 
 ### 5.4. `ProcessExecutionLog` (新規)
 
 外部プロセス実行の詳細を記録するためのモデル。
 
 *   `id`: string (Primary Key)
-*   `job_id`: string (Foreign Key to `JobDefinition.id`) - 関連するジョブのID
-*   `workflow_run_id`: string (Foreign Key to `WorkflowRun.id`, Optional) - ワークフローの一部として実行された場合の関連ワークフロー実行ID
+*   `job_id`: string (Optional) - 関連するジョブのID。外部キー制約はなく、ワークフローのステップの場合はステップを識別する文字列が入る
+*   `workflow_run_id`: integer (Foreign Key to `workflow_runs.id`, Optional) - ワークフローの一部として実行された場合の関連ワークフロー実行ID
 *   `command`: string - 実行されたコマンド
 *   `exit_code`: integer (Optional) - プロセスの終了コード
 *   `stdout`: text (Optional) - 標準出力
 *   `stderr`: text (Optional) - 標準エラー出力
 *   `start_time`: datetime
 *   `end_time`: datetime
-*   `status`: string - プロセスの状態（例: `RUNNING`, `COMPLETED`, `FAILED`, `TIMED_OUT`）
+*   `status`: string - プロセスの状態（`RUNNING`, `COMPLETED`, `FAILED`）。タイムアウトは `FAILED` として記録し、終了コードで区別する
 
 ## 6. 機能設計
 
@@ -174,9 +168,9 @@
 *   **トランザクション管理:** ワークフローのステップ間でのデータ整合性を保証するためのトランザクション戦略。
 *   **冪等性:** ワークフローの再試行や再実行時の冪等性の確保。
 *   **リソース管理:** 多数の同時実行プロセスやワークフローがシステムリソースを枯渇させないようにするためのメカニズム。
-*   **認証・認可:** APIエンドポイントへのアクセス制御。
+*   **認証・認可:** APIエンドポイントへのアクセス制御。現在は、環境変数 `API_KEY` を設定した場合だけ `X-API-Key` ヘッダーを検証する簡易な認証を実装している。未設定の場合は認証が無効になるため、待ち受けアドレスを `127.0.0.1` に限る。
 *   **監視とアラート:** ワークフローの失敗やプロセスの異常終了を検知し、通知する仕組み。
 *   **UI:** 将来的なWeb UIの統合。
-*   **`jobs.yaml`の役割の再定義:** SQL管理が主となるため、`jobs.yaml`は初期シード専用とするか、そのホットリロード機能を無効にするか、あるいは別の目的（例: テンプレート）に限定するかを決定する必要があります。
+*   **`jobs.yaml`の役割:** TSK-ADR-001 スケジューラ状態の正本とプロセス構成の「2.3 YAML はシステムジョブの定義に使う」で決定した。
 
 ---
