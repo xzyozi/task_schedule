@@ -13,8 +13,9 @@ IF EXIST ".venv\Scripts\activate.bat" (
 
 set "PYTHONPATH=%CD%\src;%PYTHONPATH%"
 
-echo Starting Task Scheduler Application (FastAPI)...
-python -B src/main.py
+echo Starting Task Scheduler Application (FastAPI, auto-reload enabled)...
+rem Development only: auto-reload is enabled. Start without --reload in normal operation (TSK-ADR-001 2.4).
+python -B src/main.py --reload
 
 popd
 

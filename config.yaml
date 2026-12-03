@@ -48,9 +48,21 @@ scheduler:
   # Using '~' resolves to the user's home directory.
   # This acts as a sandbox for all shell commands.
   work_dir: "~/.task_schedule/work_list"
-  # If true, the scheduler will periodically sync jobs from the database.
-  # This is a feature for testing and is disabled by default.
-  enable_db_sync: false
+  # Default timezone for new jobs (IANA name, e.g. "Asia/Tokyo").
+  # Decided once at server startup. If unset, the server's timezone is used.
+  # Set it explicitly in CI or containers, which usually run in UTC.
+  # timezone: "Asia/Tokyo"
+  # Directory for the lock file that prevents running two schedulers on the same database.
+  lock_dir: "~/.task_schedule/locks"
+  # YAML file that defines system jobs. Applied at startup (TSK-ADR-001).
+  # Relative paths are resolved from the project root.
+  system_jobs_file: "jobs.yaml"
+  # Retry policy for scheduled jobs that fail.
+  # max_retries: 0 disables retries. After the final failure, a notification is sent
+  # to the email recipients in the notification settings (if any).
+  retry:
+    max_retries: 0
+    delay_seconds: 30
 
 # --------------------------------------------------------------------------- #
 # Email Settings
@@ -64,16 +76,6 @@ email:
   smtp_server: "smtp.gmail.com"            # SMTP server address
   smtp_port: 587                           # SMTP server port (e.g., 587 for STARTTLS, 465 for SSL)
 
-
-# --------------------------------------------------------------------------- #
-# Development Settings
-# --------------------------------------------------------------------------- #
-development:
-  # If true, jobs/workflows found in the database but NOT in the YAML files
-  # will be deleted from the database during a YAML sync.
-  # Set to false to allow jobs created via the UI to persist even if they
-  # are not defined in the YAML files.
-  delete_orphaned_jobs_on_sync: false
 
 # --------------------------------------------------------------------------- #
 # Task UI Configuration

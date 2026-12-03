@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -15,7 +15,12 @@ class JobDefinition(Base):
     id: Mapped[str] = mapped_column(primary_key=True, index=True)
     name: Mapped[str] = mapped_column(nullable=False, server_default="Unnamed Job")
     description: Mapped[Optional[str]] = mapped_column(nullable=True)
+    # 'user'（画面・API から登録）または 'system'（jobs.yaml で定義）。TSK-ADR-001 2.1 節
+    source: Mapped[str] = mapped_column(default="user", server_default="user", nullable=False)
+    # 無効: 再開予定のない停止。一時停止: 再開を前提とした停止。両方の場合は無効を優先する
     is_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_paused: Mapped[bool] = mapped_column(default=False, server_default=false(), nullable=False)
+    paused_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     task_type: Mapped[str] = mapped_column(nullable=False)
     task_parameters: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False)
@@ -24,7 +29,7 @@ class JobDefinition(Base):
     trigger_config: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False)
 
     max_instances: Mapped[int] = mapped_column(default=1, nullable=False)
-    coalesce: Mapped[bool] = mapped_column(default=False, nullable=False)
+    coalesce: Mapped[bool] = mapped_column(default=True, nullable=False)
     misfire_grace_time: Mapped[Optional[int]] = mapped_column(nullable=True, default=3600)
 
 

@@ -1,19 +1,16 @@
 import atexit
-from datetime import timedelta
-from typing import Any
+from typing import Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from apscheduler.events import EVENT_JOB_ERROR
 from apscheduler.executors.pool import ProcessPoolExecutor, ThreadPoolExecutor
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from core.config import settings
-from util import logger_util, time_util
+from util import logger_util
+from util.config_util import config
 
 logger = logger_util.get_logger(__name__)
-
-MAX_RETRIES = 3
-RETRY_DELAY_SECONDS = 30
 
 jobstores = {"default": SQLAlchemyJobStore(url=settings.DATABASE_URL)}
 
@@ -22,37 +19,64 @@ executors = {
     "processpool": ProcessPoolExecutor(5),
 }
 
-job_defaults = {"coalesce": False, "max_instances": 3}
+# 同一ジョブの重複実行を既定で防ぎ、停止中に過ぎた予定は1回にまとめる（TSK-ADR-001 2.5、2.6 節）
+job_defaults = {"coalesce": True, "max_instances": 1}
 
 scheduler = BackgroundScheduler(jobstores=jobstores, executors=executors, job_defaults=job_defaults, timezone="UTC")
 
-
-def job_error_listener(event: Any) -> None:
-    job = scheduler.get_job(event.job_id)
-    if event.exception and job:
-        current_retries = job.kwargs.get("retry_count", 0)
-        logger.error(f"Job {job.id} failed: {event.exception}. Retries: {current_retries}")
-        if current_retries < MAX_RETRIES:
-            new_kwargs = job.kwargs.copy()
-            new_kwargs["retry_count"] = current_retries + 1
-            job_func_kwargs = new_kwargs.copy()
-            job_func_kwargs.pop("retry_count", None)
-            retry_time = time_util.get_current_utc_time() + timedelta(seconds=RETRY_DELAY_SECONDS)
-            scheduler.add_job(
-                job.func,
-                "date",
-                run_date=retry_time,
-                args=job.args,
-                kwargs=job_func_kwargs,
-                id=f"{job.id}_retry_{current_retries + 1}",
-                replace_existing=True,
-            )
-            logger.info(f"Rescheduled {job.id} for retry at {retry_time}.")
-        else:
-            logger.error(f"Job {job.id} reached max retries.")
+_default_timezone: Optional[str] = None
 
 
-scheduler.add_listener(job_error_listener, EVENT_JOB_ERROR)
+def _is_valid_timezone(name: str) -> bool:
+    try:
+        ZoneInfo(name)
+        return True
+    except (ZoneInfoNotFoundError, ValueError):
+        return False
+
+
+def _detect_server_timezone() -> Optional[str]:
+    """サーバーのタイムゾーンを地域名（例: Asia/Tokyo）で取得する。判定できなければ None を返す。"""
+    try:
+        from tzlocal import get_localzone_name
+
+        name = get_localzone_name()
+    except Exception as e:
+        logger.warning(f"Could not detect the server timezone: {e}")
+        return None
+    if name and _is_valid_timezone(name):
+        return str(name)
+    return None
+
+
+def init_default_timezone() -> str:
+    """
+    既定のタイムゾーンを決める。起動時に1回だけ呼ぶ（TSK-ADR-001 2.7 節）。
+
+    設定の明示値を優先し、なければサーバーのタイムゾーンを使う。
+    明示値が不正な場合は ValueError を送出する。サーバーのタイムゾーンを判定できない場合は UTC を使う。
+    """
+    global _default_timezone
+    configured = config.scheduler_timezone
+    if configured:
+        if not _is_valid_timezone(configured):
+            raise ValueError(f"Invalid scheduler.timezone in config.yaml: '{configured}'")
+        _default_timezone = configured
+    else:
+        detected = _detect_server_timezone()
+        if detected is None:
+            logger.warning("Falling back to UTC as the default timezone.")
+            detected = "UTC"
+        _default_timezone = detected
+    logger.info(f"Default timezone for new jobs: {_default_timezone}")
+    return _default_timezone
+
+
+def get_default_timezone() -> str:
+    """起動時に決めた既定のタイムゾーンを返す。未決定の場合はここで決める。"""
+    if _default_timezone is None:
+        return init_default_timezone()
+    return _default_timezone
 
 
 def start_scheduler() -> None:

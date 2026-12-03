@@ -3,7 +3,7 @@ import importlib
 import inspect
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
 from apscheduler.jobstores.base import JobLookupError
@@ -13,7 +13,7 @@ from core.crud import CRUDBase
 from util import logger_util
 from util.config_util import config
 
-from . import models, scheduler_instance, schemas
+from . import job_sync, models, scheduler_instance, schemas
 
 logger = logger_util.get_logger(__name__)
 
@@ -109,7 +109,49 @@ class WorkflowCRUD(CRUDBase[models.Workflow, schemas.WorkflowCreate, schemas.Wor
 workflow_service = WorkflowCRUD(models.Workflow)
 
 
-def create_job_from_schema(db: Session, *, job_in: schemas.JobCreate) -> Optional[models.JobDefinition]:
+USER_JOB_SOURCE = "user"
+SYSTEM_JOB_SOURCE = "system"
+
+
+def split_trigger(trigger: schemas.BaseTrigger) -> Tuple[str, Dict[str, Any]]:
+    """
+    トリガーを、DB に保存する種類と設定に分ける。
+
+    タイムゾーンを省略した場合は、起動時に決めた既定のタイムゾーンを保存する（TSK-ADR-001 2.7 節）。
+    """
+    trigger_dict = trigger.model_dump()
+    trigger_type = trigger_dict.pop("type")
+    if not trigger_dict.get("timezone"):
+        trigger_dict["timezone"] = scheduler_instance.get_default_timezone()
+    return trigger_type, trigger_dict
+
+
+def job_definition_columns(job_in: schemas.JobBase) -> Dict[str, Any]:
+    """ジョブ作成スキーマから、ジョブ定義の列の値を作る。状態（一時停止）と種類は含めない。"""
+    trigger_type, trigger_config = split_trigger(job_in.trigger)
+    task_params_dict = job_in.task_parameters.model_dump()
+    task_type = task_params_dict.pop("task_type")
+    return {
+        "name": job_in.name,
+        "description": job_in.description,
+        "is_enabled": job_in.is_enabled,
+        "task_type": task_type,
+        "task_parameters": task_params_dict,
+        "trigger_type": trigger_type,
+        "trigger_config": trigger_config,
+        "max_instances": job_in.max_instances,
+        "coalesce": job_in.coalesce,
+        "misfire_grace_time": job_in.misfire_grace_time,
+    }
+
+
+def is_system_job(job_def: models.JobDefinition) -> bool:
+    return job_def.source == SYSTEM_JOB_SOURCE
+
+
+def create_job_from_schema(
+    db: Session, *, job_in: schemas.JobCreate, source: str = USER_JOB_SOURCE
+) -> Optional[models.JobDefinition]:
     """
     Creates a JobDefinition in the database from the new JobCreate Pydantic schema.
     """
@@ -118,29 +160,10 @@ def create_job_from_schema(db: Session, *, job_in: schemas.JobCreate) -> Optiona
         logger.warning(f"Job with ID '{job_in.id}' already exists.")
         return None
 
-    # Separate trigger and task parameter models
-    trigger_dict = job_in.trigger.model_dump()
-    trigger_type = trigger_dict.pop("type")
-
-    task_params_dict = job_in.task_parameters.model_dump()
-    task_type = task_params_dict.pop("task_type")
-
     # Generate a unique ID for the job if not provided
     job_id = getattr(job_in, "id", None) or uuid.uuid4().hex[:12]
 
-    db_obj = models.JobDefinition(
-        id=job_id,
-        name=job_in.name,
-        description=job_in.description,
-        is_enabled=job_in.is_enabled,
-        task_type=task_type,
-        task_parameters=task_params_dict,
-        trigger_type=trigger_type,
-        trigger_config=trigger_dict,
-        max_instances=job_in.max_instances,
-        coalesce=job_in.coalesce,
-        misfire_grace_time=job_in.misfire_grace_time,
-    )
+    db_obj = models.JobDefinition(id=job_id, source=source, is_paused=False, **job_definition_columns(job_in))
     db.add(db_obj)
     db.commit()
     db.refresh(db_obj)
@@ -155,11 +178,9 @@ def update_job_from_schema(
     """
     update_data = job_in.model_dump(exclude_unset=True)
 
-    if "trigger" in update_data and update_data["trigger"] is not None:
-        trigger_dict = update_data.pop("trigger")
-        db_obj.trigger_type = trigger_dict.get("type")
-        trigger_dict.pop("type", None)
-        db_obj.trigger_config = trigger_dict
+    if "trigger" in update_data and update_data["trigger"] is not None and job_in.trigger is not None:
+        update_data.pop("trigger")
+        db_obj.trigger_type, db_obj.trigger_config = split_trigger(job_in.trigger)
 
     if "task_parameters" in update_data and update_data["task_parameters"] is not None:
         task_params_dict = update_data.pop("task_parameters")
@@ -372,15 +393,39 @@ def delete_bulk_jobs(db: Session, job_ids: List[str]) -> List[str]:
     """
     Deletes a list of job definitions from the database.
     Returns the IDs of the jobs that were actually deleted.
+    システムジョブは jobs.yaml が正本のため削除しない（TSK-ADR-001 2.3 節）。
     """
     deleted_ids: List[str] = []
     for job_id in job_ids:
+        job_def = job_definition_service.get(db, id=job_id)
+        if job_def is None:
+            continue
+        if is_system_job(job_def):
+            logger.warning(f"Skipped deleting system job '{job_id}'. System jobs are defined in jobs.yaml.")
+            continue
         if job_definition_service.remove(db, id=job_id):
             deleted_ids.append(job_id)
     return deleted_ids
 
 
-def pause_bulk_scheduled_jobs(job_ids: List[str]) -> Dict[str, Any]:
+def set_job_paused(db: Session, job_id: str, paused: bool, until: Optional[datetime] = None) -> bool:
+    """
+    ジョブの一時停止を切り替える。ジョブ定義があればテーブルに記録してから反映し、True を返す。
+    ジョブ定義がない（ワークフローなどの）スケジューラ上のジョブは、スケジューラだけを操作する。
+    どちらにも見つからない場合は JobLookupError を送出する。
+    """
+    job_def = job_definition_service.get(db, id=job_id)
+    if job_def is not None:
+        job_sync.set_paused(scheduler_instance.scheduler, db, job_def, paused, until)
+        return True
+    if paused:
+        scheduler_instance.scheduler.pause_job(job_id)
+    else:
+        scheduler_instance.scheduler.resume_job(job_id)
+    return False
+
+
+def pause_bulk_scheduled_jobs(db: Session, job_ids: List[str]) -> Dict[str, Any]:
     """
     Pauses a list of scheduled jobs.
     Returns a dictionary with lists of successfully paused and failed job IDs.
@@ -389,14 +434,14 @@ def pause_bulk_scheduled_jobs(job_ids: List[str]) -> Dict[str, Any]:
     failed_ids = {}
     for job_id in job_ids:
         try:
-            scheduler_instance.scheduler.pause_job(job_id)
+            set_job_paused(db, job_id, paused=True)
             paused_ids.append(job_id)
         except JobLookupError:
             failed_ids[job_id] = "Not Found"
     return {"paused": paused_ids, "failed": failed_ids}
 
 
-def resume_bulk_scheduled_jobs(job_ids: List[str]) -> Dict[str, Any]:
+def resume_bulk_scheduled_jobs(db: Session, job_ids: List[str]) -> Dict[str, Any]:
     """
     Resumes a list of scheduled jobs.
     Returns a dictionary with lists of successfully resumed and failed job IDs.
@@ -405,7 +450,7 @@ def resume_bulk_scheduled_jobs(job_ids: List[str]) -> Dict[str, Any]:
     failed_ids = {}
     for job_id in job_ids:
         try:
-            scheduler_instance.scheduler.resume_job(job_id)
+            set_job_paused(db, job_id, paused=False)
             resumed_ids.append(job_id)
         except JobLookupError:
             failed_ids[job_id] = "Not Found"
@@ -446,19 +491,16 @@ def get_unified_jobs_list(db: Session) -> List[schemas.UnifiedJobItem]:
     jobs_in_db = db.query(models.JobDefinition).all()
     for job_def in jobs_in_db:
         job_id = job_def.id
-        status = "disabled"  # Default to disabled
-        next_run = None
+        scheduled_job = scheduled_jobs.get(job_id)
+        next_run = scheduled_job.next_run_time if scheduled_job is not None else None
 
-        if job_def.is_enabled:
-            # Only if the job is enabled in the DB can it have an active status
-            if job_id in scheduled_jobs:
-                scheduled_job = scheduled_jobs[job_id]
-                next_run = scheduled_job.next_run_time
-                status = "paused" if scheduled_job.next_run_time is None else "enabled"
-            else:
-                # If it's enabled in DB but not in scheduler, it's effectively disabled
-                # from a control perspective.
-                status = "disabled"
+        # 状態はテーブルを正とする。無効と一時停止が両方の場合は無効を優先する（TSK-ADR-001 2.1 節）
+        if not job_def.is_enabled:
+            status = "disabled"
+        elif job_def.is_paused:
+            status = "paused"
+        else:
+            status = "enabled"
 
         trigger_str = f"{job_def.trigger_type}: "
         if job_def.trigger_type == "cron":

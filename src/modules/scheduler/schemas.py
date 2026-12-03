@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 import re
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator, model_validator
 
@@ -9,7 +10,19 @@ from modules.scheduler import models
 
 class BaseTrigger(BaseModel):
     type: str
-    timezone: Optional[str] = "UTC"
+    # 地域名（例: Asia/Tokyo）。省略した場合は、登録時に起動時の既定のタイムゾーンで補う（TSK-ADR-001 2.7 節）
+    timezone: Optional[str] = None
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return None
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"Unknown timezone: '{v}'. Use an IANA name such as 'Asia/Tokyo'.")
+        return v
 
 
 class CronTrigger(BaseTrigger):
@@ -46,6 +59,7 @@ class PythonJobParams(BaseModel):
         default=None,
         description="Working directory for the job. Must be a relative path within the project's work dir.",
     )
+    timeout: Optional[int] = Field(default=None, gt=0, description="Maximum execution time in seconds.")
 
     model_config = ConfigDict(extra="allow")
 
@@ -98,6 +112,7 @@ class ShellJobParams(BaseModel):
         None, description="Working directory for the command. Must be a relative path within the project's work dir."
     )
     env: Optional[Dict[str, str]] = Field(None, description="Environment variables for the command.")
+    timeout: Optional[int] = Field(default=None, gt=0, description="Maximum execution time in seconds.")
 
     @field_validator("cwd")
     def validate_cwd(cls, v: Optional[str]) -> Optional[str]:
@@ -146,8 +161,9 @@ class JobBase(BaseModel):
     trigger: CronTrigger | IntervalTrigger
     task_parameters: Annotated[AnyJobParams, Field(discriminator="task_type")]
 
-    max_instances: int = 3
-    coalesce: bool = False
+    # 同一ジョブの重複実行を防ぎ、過ぎた予定は1回にまとめるのを既定にする（TSK-ADR-001 2.5、2.6 節）
+    max_instances: int = Field(default=1, ge=1)
+    coalesce: bool = True
     misfire_grace_time: Optional[int] = 3600
 
     model_config = ConfigDict(from_attributes=True)
@@ -235,9 +251,12 @@ class JobOut(BaseModel):
     trigger: Union[CronTrigger, IntervalTrigger]
     task_parameters: Dict[str, Any]
     next_run_time: Optional[datetime] = None
+    source: str = "user"
+    is_paused: bool = False
+    paused_until: Optional[datetime] = None
 
-    max_instances: int = 3
-    coalesce: bool = False
+    max_instances: int = 1
+    coalesce: bool = True
     misfire_grace_time: Optional[int] = 3600
 
     model_config = ConfigDict(from_attributes=True)

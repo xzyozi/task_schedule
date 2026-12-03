@@ -9,9 +9,10 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from core import database
+from core import database, instance_lock
 from core.auth import verify_api_key
-from modules.scheduler import loader, scheduler_instance
+from core.config import settings
+from modules.scheduler import job_sync, loader, scheduler_instance, schema_migration, system_jobs
 from modules.scheduler.router import router as scheduler_router
 from util import logger_util
 from util.config_util import config
@@ -23,23 +24,25 @@ logger = logger_util.get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    # 起動時の処理順序は TSK-BD-001 4.1 節「起動時の処理順序」に従う
     logger.info("Application startup...")
-    database.init_db()
-    database.Base.metadata.create_all(bind=database.engine)
-    loader.seed_db_from_yaml("jobs.yaml")
-    scheduler_instance.start_scheduler()
-    loader.sync_jobs_from_db()
-    loader.sync_workflows_from_db()
-    watcher = loader.start_config_watcher(scheduler_instance.scheduler, "jobs.yaml")
-    if config.enable_db_sync:
-        scheduler_instance.scheduler.add_job(
-            loader.sync_jobs_from_db, "interval", seconds=60, id="db_sync", replace_existing=True
-        )
-    yield
-    logger.info("Application shutdown...")
-    watcher.stop()
-    watcher.join()
-    scheduler_instance.shutdown_scheduler()
+    scheduler_instance.init_default_timezone()
+    instance_lock.acquire(settings.DATABASE_URL, config.scheduler_lock_dir)
+    try:
+        database.init_db()
+        database.Base.metadata.create_all(bind=database.engine)
+        if database.engine is None:
+            raise RuntimeError("Database engine is not initialized.")
+        schema_migration.ensure_job_definition_columns(database.engine)
+        system_jobs.sync_system_jobs_from_yaml(config.system_jobs_file)
+        scheduler_instance.start_scheduler()
+        job_sync.reconcile_jobs_from_db()
+        loader.sync_workflows_from_db()
+        yield
+    finally:
+        logger.info("Application shutdown...")
+        scheduler_instance.shutdown_scheduler()
+        instance_lock.release()
 
 
 app = FastAPI(title="Task Scheduler API", lifespan=lifespan)
@@ -59,12 +62,19 @@ app.include_router(webgui_router)
 
 
 if __name__ == "__main__":
+    import argparse
+
     import uvicorn
+
+    parser = argparse.ArgumentParser(description="Task Scheduler server.")
+    # ファイル変更による自動再起動は開発時だけに使う（TSK-ADR-001 2.4 節）
+    parser.add_argument("--reload", action="store_true", help="Enable auto-reload on file changes (development only).")
+    args = parser.parse_args()
 
     uvicorn.run(
         "main:app",
         host=config.api_host,
         port=config.api_port,
-        reload=True,
-        reload_includes=["*.yaml"],
+        reload=args.reload,
+        reload_includes=["*.yaml"] if args.reload else None,
     )

@@ -147,12 +147,32 @@ class AppConfig:
         return candidate
 
     @property
-    def delete_orphaned_jobs_on_sync(self) -> bool:
-        return self.get("development.delete_orphaned_jobs_on_sync", False)
+    def scheduler_timezone(self) -> Optional[str]:
+        """既定のタイムゾーンの明示値。未設定ならサーバーのタイムゾーンを使う（TSK-ADR-001 2.7 節）。"""
+        value = self.get("scheduler.timezone")
+        return str(value) if value else None
 
     @property
-    def enable_db_sync(self) -> bool:
-        return self.get("scheduler.enable_db_sync", False)
+    def scheduler_lock_dir(self) -> Path:
+        """スケジューラの多重起動を防ぐロックファイルの置き場所。"""
+        path_str = self.get("scheduler.lock_dir", "~/.task_schedule/locks")
+        return Path(path_str).expanduser().resolve()
+
+    @property
+    def system_jobs_file(self) -> Path:
+        """システムジョブを定義する YAML ファイル。相対パスはプロジェクトルートを起点にする。"""
+        path = Path(self.get("scheduler.system_jobs_file", "jobs.yaml")).expanduser()
+        return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
+
+    @property
+    def retry_max_retries(self) -> int:
+        """失敗したジョブを再試行する最大回数。既定は 0（再試行しない）。"""
+        return max(int(self.get("scheduler.retry.max_retries", 0)), 0)
+
+    @property
+    def retry_delay_seconds(self) -> int:
+        """失敗してから再試行するまでの秒数。"""
+        return max(int(self.get("scheduler.retry.delay_seconds", 30)), 1)
 
     @property
     def email_config(self) -> dict:
