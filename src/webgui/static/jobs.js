@@ -30,6 +30,7 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     // Trigger elements
     const triggerTypeSelect = document.getElementById('trigger-type');
+    const triggerTimezoneInput = document.getElementById('trigger-timezone');
     const cronFieldsDiv = document.getElementById('cron-fields');
     const intervalFieldsDiv = document.getElementById('interval-fields');
     const cronMinuteInput = document.getElementById('cron-minute');
@@ -192,6 +193,10 @@ document.addEventListener('DOMContentLoaded', async function () {
             alert('ジョブが見つかりません。');
             return;
         }
+        if (job.source === 'system') {
+            alert('jobs.yaml で定義したシステムジョブは、画面から編集できません。一時停止と再開だけを行えます。');
+            return;
+        }
 
         clearForm();
         jobIdHidden.value = job.id;
@@ -230,6 +235,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         triggerTypeSelect.value = job.trigger.type;
         showTriggerFields(job.trigger.type);
         const trigger = job.trigger;
+        triggerTimezoneInput.value = trigger.timezone || '';
         if (trigger.type === 'cron') {
             cronMinuteInput.value = trigger.minute || '*';
             cronHourInput.value = trigger.hour || '*';
@@ -283,10 +289,24 @@ document.addEventListener('DOMContentLoaded', async function () {
         }
     }
 
+    // 無効と一時停止が両方の場合は無効を優先して表示する（TSK-ADR-001 2.1 節）
+    function formatStatus(job) {
+        if (!job.is_enabled) return '<span class="badge bg-secondary">無効</span>';
+        if (job.is_paused) {
+            const until = job.paused_until ? `<br><small class="text-muted">再開: ${escapeHtml(formatDateTime(job.paused_until))}</small>` : '';
+            return `<span class="badge bg-warning text-dark">一時停止</span>${until}`;
+        }
+        return '<span class="badge bg-success">有効</span>';
+    }
+
+    function formatTimezone(trigger) {
+        return trigger.timezone ? ` <small class="text-muted">(${escapeHtml(trigger.timezone)})</small>` : '';
+    }
+
     function formatTrigger(trigger) {
         if (!trigger) return 'N/A';
         if (trigger.type === 'cron') {
-            return `Cron: ${escapeHtml(trigger.minute || '*')} ${escapeHtml(trigger.hour || '*')} * * ${escapeHtml(trigger.day_of_week || '*')}`;
+            return `Cron: ${escapeHtml(trigger.minute || '*')} ${escapeHtml(trigger.hour || '*')} * * ${escapeHtml(trigger.day_of_week || '*')}${formatTimezone(trigger)}`;
         }
         if (trigger.type === 'interval') {
             let parts = [];
@@ -295,7 +315,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             if (trigger.hours) parts.push(`${trigger.hours}h`);
             if (trigger.minutes) parts.push(`${trigger.minutes}m`);
             if (trigger.seconds) parts.push(`${trigger.seconds}s`);
-            return `Interval: ${escapeHtml(parts.join(' ') || 'N/A')}`;
+            return `Interval: ${escapeHtml(parts.join(' ') || 'N/A')}${formatTimezone(trigger)}`;
         }
         return 'Unknown';
     }
@@ -321,18 +341,21 @@ document.addEventListener('DOMContentLoaded', async function () {
                 }
                 jobs.forEach(job => {
                     const row = document.createElement('tr');
-                    const status = job.is_enabled ? '<span class="badge bg-success">有効</span>' : '<span class="badge bg-secondary">無効</span>';
                     const safeId = escapeHtml(job.id);
+                    const isSystem = job.source === 'system';
+                    // システムジョブは jobs.yaml が正本のため、画面からは編集・削除できない（TSK-ADR-001 2.3 節）
+                    const readOnly = isSystem ? 'disabled title="jobs.yaml で定義したシステムジョブは編集・削除できません"' : '';
+                    const systemBadge = isSystem ? ' <span class="badge bg-dark">System</span>' : '';
                     row.innerHTML = `
                         <td><input type="checkbox" class="form-check-input job-checkbox" data-job-id="${safeId}"></td>
-                        <td>${status}</td>
-                        <td><a href="#" class="job-name-link" data-job-id="${safeId}">${escapeHtml(job.name)}</a><br><small class="text-muted">${safeId}</small></td>
+                        <td>${formatStatus(job)}</td>
+                        <td><a href="#" class="job-name-link" data-job-id="${safeId}">${escapeHtml(job.name)}</a>${systemBadge}<br><small class="text-muted">${safeId}</small></td>
                         <td>${formatTrigger(job.trigger)}</td>
                         <td>${formatDateTime(job.next_run_time)}</td>
                         <td class="text-break">${formatTask(job.task_parameters)}</td>
                         <td>
-                            <button class="btn btn-sm btn-info btn-edit" data-job-id="${safeId}" title="編集">編集</button>
-                            <button class="btn btn-sm btn-danger btn-delete" data-job-id="${safeId}" title="削除">削除</button>
+                            <button class="btn btn-sm btn-info btn-edit" data-job-id="${safeId}" ${readOnly || 'title="編集"'}>編集</button>
+                            <button class="btn btn-sm btn-danger btn-delete" data-job-id="${safeId}" ${readOnly || 'title="削除"'}>削除</button>
                         </td>
                     `;
                     jobsListBody.appendChild(row);
@@ -415,6 +438,12 @@ document.addEventListener('DOMContentLoaded', async function () {
             trigger: { type: triggerTypeSelect.value },
             task_parameters: task_parameters,
         };
+
+        // 空欄の場合は送らず、サーバー側で起動時の既定のタイムゾーンを補う
+        const timezone = triggerTimezoneInput.value.trim();
+        if (timezone) {
+            jobData.trigger.timezone = timezone;
+        }
 
         if (!isEdit) {
             jobData.id = jobNameInput.value.trim().replace(/\s+/g, '_');

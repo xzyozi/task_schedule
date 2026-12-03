@@ -1,4 +1,5 @@
 import base64
+from datetime import timedelta
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import shlex
 import subprocess
 import sys
 import traceback
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 import uuid
 
 from pydantic import ValidationError
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from core import database
 from util import logger_util, time_util
-from util.config_util import config
+from util.config_util import config, get_notification_settings
 
 from . import models, schemas
 from .tasks import email_tasks
@@ -74,7 +75,8 @@ def _log_job_start(
         status="RUNNING",
     )
     db.add(log_entry)
-    db.flush()
+    # ジョブの実行中に書き込みロックを持ち続けないよう、開始の記録はここで確定する（TSK-ADR-001 2.5 節）
+    db.commit()
     return log_entry
 
 
@@ -182,7 +184,7 @@ def execute_shell_job(
                 cwd=params.cwd,
                 env=params.env,
                 run_in_background=run_in_background,
-                timeout=timeout,
+                timeout=timeout if timeout is not None else params.timeout,
             )
             if result["exit_code"] == 0:
                 logger.info(f"Shell job '{job_id}' completed successfully. Output:\n{result['stdout']}")
@@ -233,7 +235,9 @@ def execute_python_job(
 
             # Collect all non-standard params to be passed to the task function.
             func_kwargs = {
-                k: v for k, v in task_params.items() if k not in ["task_type", "module", "function", "args", "cwd"]
+                k: v
+                for k, v in task_params.items()
+                if k not in ["task_type", "module", "function", "args", "cwd", "timeout"]
             }
 
             # Defensively handle cases where params might be incorrectly nested under a 'kwargs' key from the UI/DB.
@@ -258,7 +262,9 @@ def execute_python_job(
             command_to_run = [sys.executable, str(wrapper_path), target_func_path, encoded_payload]
 
             subprocess_result = _execute_subprocess(
-                command_to_run=command_to_run, cwd=task_params.get("cwd"), timeout=timeout
+                command_to_run=command_to_run,
+                cwd=task_params.get("cwd"),
+                timeout=timeout if timeout is not None else task_params.get("timeout"),
             )
 
             exit_code = int(subprocess_result["exit_code"])
@@ -348,6 +354,98 @@ def execute_email_job(
     finally:
         if local_session:
             db_session.close()
+
+
+# --- Scheduled Job Entry Point ---
+
+_SCHEDULED_EXECUTORS: Dict[str, Callable[..., Dict[str, Any]]] = {
+    "python": execute_python_job,
+    "shell": execute_shell_job,
+    "email": execute_email_job,
+}
+
+
+def run_scheduled_job(
+    job_id: str,
+    task_type: str,
+    task_params: dict,
+    attempt: int = 0,
+    allow_retry: bool = True,
+) -> Dict[str, Any]:
+    """
+    スケジューラから呼ばれるジョブの実行入口。
+
+    失敗した場合は、設定の回数まで再試行を予約する。再試行をすべて終えても失敗した場合は、
+    失敗を通知する（TSK-BD-001 8 章「失敗時の再試行と通知」）。
+    """
+    executor = _SCHEDULED_EXECUTORS.get(task_type)
+    if executor is None:
+        message = f"Unknown task type '{task_type}' for job '{job_id}'."
+        logger.error(message)
+        result: Dict[str, Any] = {"stdout": "", "stderr": message, "exit_code": 1, "return_value": None}
+    else:
+        result = executor(job_id=job_id, task_params=task_params)
+
+    if int(result.get("exit_code", 1)) != 0:
+        _handle_scheduled_failure(job_id, task_type, task_params, attempt, allow_retry, result)
+    return result
+
+
+def _handle_scheduled_failure(
+    job_id: str,
+    task_type: str,
+    task_params: dict,
+    attempt: int,
+    allow_retry: bool,
+    result: Dict[str, Any],
+) -> None:
+    from . import job_sync, scheduler_instance
+
+    max_retries = config.retry_max_retries
+    if allow_retry and attempt < max_retries:
+        run_date = time_util.get_current_utc_time() + timedelta(seconds=config.retry_delay_seconds)
+        scheduler_instance.scheduler.add_job(
+            job_sync.SCHEDULED_JOB_FUNC,
+            trigger="date",
+            run_date=run_date,
+            kwargs={"job_id": job_id, "task_type": task_type, "task_params": task_params, "attempt": attempt + 1},
+            id=job_sync.retry_job_id(job_id),
+            name=f"Retry {job_id}",
+            replace_existing=True,
+            misfire_grace_time=None,
+        )
+        logger.warning(f"Job '{job_id}' failed. Retry {attempt + 1}/{max_retries} is scheduled at {run_date}.")
+        return
+
+    if allow_retry and max_retries > 0:
+        logger.error(f"Job '{job_id}' failed and reached the maximum number of retries ({max_retries}).")
+    _notify_failure(job_id, result)
+
+
+def _notify_failure(job_id: str, result: Dict[str, Any]) -> None:
+    """通知設定にメール宛先がある場合だけ、失敗を通知する。通知の失敗はジョブの結果に影響させない。"""
+    try:
+        recipients_value = get_notification_settings().get("email_recipients") or ""
+    except Exception as e:
+        logger.error(f"Failed to read notification settings: {e}")
+        return
+    recipients = [r.strip() for r in str(recipients_value).split(",") if r.strip()]
+    if not recipients:
+        return
+
+    stderr = str(result.get("stderr") or "")
+    first_line = stderr.strip().splitlines()[0] if stderr.strip() else ""
+    error_message = first_line[:300] or f"Exit code {result.get('exit_code')}"
+    for recipient in recipients:
+        try:
+            email_tasks.send_task_failure_notification(
+                task_id=job_id,
+                error_message=error_message,
+                error_details=stderr[:5000] or None,
+                recipient_email=recipient,
+            )
+        except Exception as e:
+            logger.error(f"Failed to send failure notification for job '{job_id}' to a recipient: {e}")
 
 
 # --- Workflow Executor ---

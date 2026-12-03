@@ -1,18 +1,22 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from apscheduler.jobstores.base import JobLookupError
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from modules.scheduler import loader, scheduler_instance, schemas, service
+from modules.scheduler import job_sync, models, scheduler_instance, schemas, service
 from modules.scheduler.service import job_definition_service
 from util import logger_util
 
 logger = logger_util.get_logger(__name__)
 
 router = APIRouter()
+
+SYSTEM_JOB_READ_ONLY_DETAIL = (
+    "System jobs are defined in jobs.yaml and cannot be edited or deleted via the API. "
+    "Only pause and resume are allowed."
+)
 
 
 @router.get(
@@ -37,6 +41,22 @@ def _get_next_run_time(job_id: str) -> Optional[datetime]:
     """Safely retrieves the next run time for a job."""
     job = scheduler_instance.scheduler.get_job(job_id)
     return job.next_run_time if job else None
+
+
+def _apply_to_scheduler(db_job: models.JobDefinition) -> None:
+    """
+    変更したジョブだけをスケジューラに反映する（TSK-ADR-001 2.2 節）。
+    反映に失敗しても定義の保存は取り消さず、起動時の全件照合で再度反映する。
+    """
+    try:
+        job_sync.apply_job(scheduler_instance.scheduler, db_job)
+    except Exception as e:
+        logger.error(f"Failed to apply job '{db_job.id}' to the scheduler: {e}", exc_info=True)
+
+
+def _ensure_editable(db_job: models.JobDefinition) -> None:
+    if service.is_system_job(db_job):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SYSTEM_JOB_READ_ONLY_DETAIL)
 
 
 @router.get("/jobs", response_model=List[schemas.JobOut], tags=["Job Definitions"], summary="List All Job Definitions")
@@ -69,7 +89,7 @@ def create_job(job_in: schemas.JobCreate, db: Session = Depends(get_db)) -> sche
     db_job = service.create_job_from_schema(db, job_in=job_in)
     if not db_job:
         raise HTTPException(status_code=409, detail="Job with this ID might already exist or creation failed.")
-    loader.sync_jobs_from_db()
+    _apply_to_scheduler(db_job)
 
     # We return the hydrated JobOut model for consistency, even on creation
     job_out = schemas.JobOut.model_validate(db_job)
@@ -93,8 +113,9 @@ def update_job(job_id: str, job_in: schemas.JobUpdate, db: Session = Depends(get
     db_job = job_definition_service.get(db, id=job_id)
     if db_job is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    _ensure_editable(db_job)
     db_job = service.update_job_from_schema(db, db_obj=db_job, job_in=job_in)
-    loader.sync_jobs_from_db()
+    _apply_to_scheduler(db_job)
 
     job_out = schemas.JobOut.model_validate(db_job)
     job_out.next_run_time = _get_next_run_time(db_job.id)
@@ -103,16 +124,14 @@ def update_job(job_id: str, job_in: schemas.JobUpdate, db: Session = Depends(get
 
 @router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Job Definitions"])
 def delete_job(job_id: str, db: Session = Depends(get_db)) -> Response:
-    db_job = job_definition_service.remove(db, id=job_id)
+    db_job = job_definition_service.get(db, id=job_id)
     if db_job is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    _ensure_editable(db_job)
 
-    try:
-        scheduler_instance.scheduler.remove_job(job_id)
-        logger.info(f"Removed job '{job_id}' from scheduler.")
-    except JobLookupError:
-        logger.warning(f"Job '{job_id}' was not found in the scheduler for removal, but was deleted from the database.")
-
+    job_definition_service.remove(db, id=job_id)
+    job_sync.remove_job(scheduler_instance.scheduler, job_id)
+    logger.info(f"Removed job '{job_id}' from the database and the scheduler.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -125,13 +144,9 @@ def delete_bulk_jobs(payload: schemas.BulkJobUpdate, db: Session = Depends(get_d
     try:
         deleted_ids = service.delete_bulk_jobs(db, job_ids=job_ids)
         # 全件同期ではなく、DB から削除したジョブだけをスケジューラから外す（TSK-ADR-001 2.2 節）。
-        # 全件同期では delete_orphaned_jobs_on_sync が無効な場合に削除済みジョブが動き続けていた。
         for job_id in deleted_ids:
-            try:
-                scheduler_instance.scheduler.remove_job(job_id)
-                logger.info(f"Removed job '{job_id}' from scheduler.")
-            except JobLookupError:
-                logger.warning(f"Job '{job_id}' was not found in the scheduler for removal.")
+            job_sync.remove_job(scheduler_instance.scheduler, job_id)
+            logger.info(f"Removed job '{job_id}' from scheduler.")
         return {"message": f"Successfully deleted {len(deleted_ids)} jobs."}
     except Exception as e:
         logger.error(f"Error during bulk deletion of jobs: {e}", exc_info=True)
