@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import re
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
@@ -173,8 +173,35 @@ class JobBase(BaseModel):
         return model_dict
 
 
+def _ensure_positive_interval(trigger: Optional[BaseTrigger]) -> None:
+    """
+    interval トリガーの間隔が 0 以下でないことを検証する。
+
+    APScheduler は間隔 0 を 1 秒間隔として扱うため、入力時に拒否する。
+    type が interval でも CronTrigger として解釈される場合があるため、
+    型ではなく type の値で判定する。
+    既に DB に保存されたジョブの読み込み（Job）は対象外とし、登録・更新時だけ検証する。
+    """
+    if trigger is None or trigger.type != "interval":
+        return
+    interval = timedelta(
+        weeks=getattr(trigger, "weeks", 0),
+        days=getattr(trigger, "days", 0),
+        hours=getattr(trigger, "hours", 0),
+        minutes=getattr(trigger, "minutes", 0),
+        seconds=getattr(trigger, "seconds", 0),
+    )
+    if interval.total_seconds() <= 0:
+        raise ValueError("Interval trigger must have a positive interval (weeks, days, hours, minutes or seconds).")
+
+
 class JobCreate(JobBase):
     id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def check_interval(self) -> "JobCreate":
+        _ensure_positive_interval(self.trigger)
+        return self
 
 
 class JobUpdate(BaseModel):
@@ -186,6 +213,11 @@ class JobUpdate(BaseModel):
     max_instances: Optional[int] = None
     coalesce: Optional[bool] = None
     misfire_grace_time: Optional[int] = None
+
+    @model_validator(mode="after")
+    def check_interval(self) -> "JobUpdate":
+        _ensure_positive_interval(self.trigger)
+        return self
 
 
 class Job(JobBase):
