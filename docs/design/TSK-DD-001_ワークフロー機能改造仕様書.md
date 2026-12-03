@@ -39,37 +39,36 @@
 #### 3.1. 新規テーブル定義
 
 1.  **`workflows` テーブル**
-    | カラム名 | 型 | 説明 |
-    | :--- | :--- | :--- |
-    | `id` | Integer | 主キー |
-    | `name` | String | ワークフロー名 |
-    | `description` | Text | ワークフローの説明 |
-    | `schedule` | String | 実行スケジュール（Cron形式など） |
-    | `is_enabled` | Boolean | 有効フラグ |
+    | カラム名      | 型      | 説明                                                                                             |
+    | :------------ | :------ | :----------------------------------------------------------------------------------------------- |
+    | `id`          | Integer | 主キー                                                                                           |
+    | `name`        | String  | ワークフロー名                                                                                   |
+    | `description` | Text    | ワークフローの説明                                                                               |
+    | `schedule`    | String  | 実行スケジュール（Cron形式など）                                                                 |
+    | `is_enabled`  | Boolean | 有効フラグ                                                                                       |
+    | `params_def`  | JSON    | 実行時パラメータの定義（名前と表示名のリスト）。定義は保存できるが、実行時に値を渡す経路は未実装 |
 
 2.  **`workflow_steps` テーブル**
-    | カラム名 | 型 | 説明 |
-    | :--- | :--- | :--- |
-    | `id` | Integer | 主キー |
-    | `workflow_id` | Integer | `workflows`テーブルへの外部キー |
-    | `step_order` | Integer | ステップの実行順序 |
-    | `name` | String | ステップ名 |
-    | `job_type` | String | `shell`, `cmd`, `powershell`, `python` |
-    | `target` | Text | 実行するコマンドや関数パス |
-    | `args` | JSON | コマンドへの引数リスト |
-    | `kwargs` | JSON | キーワード引数 |
-    | `on_failure`| String | 失敗時の挙動 (`stop`, `continue`) |
-    | `timeout`| Integer | タイムアウト秒数 |
+    | カラム名            | 型      | 説明                                                                                                                           |
+    | :------------------ | :------ | :----------------------------------------------------------------------------------------------------------------------------- |
+    | `id`                | Integer | 主キー                                                                                                                         |
+    | `workflow_id`       | Integer | `workflows`テーブルへの外部キー                                                                                                |
+    | `step_order`        | Integer | ステップの実行順序                                                                                                             |
+    | `name`              | String  | ステップ名                                                                                                                     |
+    | `task_parameters`   | JSON    | 実行内容。`task_type`（`python`, `shell`, `email`）と、種別ごとのパラメータ（ジョブ定義の `task_parameters` と同じ形式）を持つ |
+    | `on_failure`        | String  | 失敗時の挙動 (`stop`, `continue`)                                                                                              |
+    | `timeout`           | Integer | タイムアウト秒数                                                                                                               |
+    | `run_in_background` | Boolean | `true` の場合、シェルのステップを起動だけして終了を待たない                                                                    |
 
 3.  **`workflow_runs` テーブル**
-    | カラム名 | 型 | 説明 |
-    | :--- | :--- | :--- |
-    | `id` | Integer | 主キー |
-    | `workflow_id` | Integer | `workflows`テーブルへの外部キー |
-    | `status` | String | `RUNNING`, `COMPLETED`, `FAILED` |
-    | `current_step`| Integer | 現在実行中のステップ番号 |
-    | `start_time` | DateTime | ワークフロー開始時刻 |
-    | `end_time` | DateTime | ワークフロー終了時刻 |
+    | カラム名       | 型       | 説明                                                  |
+    | :------------- | :------- | :---------------------------------------------------- |
+    | `id`           | Integer  | 主キー                                                |
+    | `workflow_id`  | Integer  | `workflows`テーブルへの外部キー                       |
+    | `status`       | String   | `PENDING`（初期値）, `RUNNING`, `COMPLETED`, `FAILED` |
+    | `current_step` | Integer  | 現在実行中のステップ番号                              |
+    | `start_time`   | DateTime | ワークフロー開始時刻                                  |
+    | `end_time`     | DateTime | ワークフロー終了時刻                                  |
 
 -----
 
