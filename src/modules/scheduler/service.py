@@ -368,16 +368,16 @@ def get_scheduled_jobs_info(db: Session) -> List[schemas.Job]:
     return job_infos
 
 
-def delete_bulk_jobs(db: Session, job_ids: List[str]) -> int:
+def delete_bulk_jobs(db: Session, job_ids: List[str]) -> List[str]:
     """
     Deletes a list of job definitions from the database.
-    Returns the number of jobs successfully deleted.
+    Returns the IDs of the jobs that were actually deleted.
     """
-    deleted_count = 0
+    deleted_ids: List[str] = []
     for job_id in job_ids:
         if job_definition_service.remove(db, id=job_id):
-            deleted_count += 1
-    return deleted_count
+            deleted_ids.append(job_id)
+    return deleted_ids
 
 
 def pause_bulk_scheduled_jobs(job_ids: List[str]) -> Dict[str, Any]:
