@@ -123,10 +123,16 @@ def delete_bulk_jobs(payload: schemas.BulkJobUpdate, db: Session = Depends(get_d
         raise HTTPException(status_code=400, detail="No job IDs provided")
 
     try:
-        deleted_count = service.delete_bulk_jobs(db, job_ids=job_ids)
-        if deleted_count > 0:
-            loader.sync_jobs_from_db()
-        return {"message": f"Successfully deleted {deleted_count} jobs."}
+        deleted_ids = service.delete_bulk_jobs(db, job_ids=job_ids)
+        # 全件同期ではなく、DB から削除したジョブだけをスケジューラから外す（TSK-ADR-001 2.2 節）。
+        # 全件同期では delete_orphaned_jobs_on_sync が無効な場合に削除済みジョブが動き続けていた。
+        for job_id in deleted_ids:
+            try:
+                scheduler_instance.scheduler.remove_job(job_id)
+                logger.info(f"Removed job '{job_id}' from scheduler.")
+            except JobLookupError:
+                logger.warning(f"Job '{job_id}' was not found in the scheduler for removal.")
+        return {"message": f"Successfully deleted {len(deleted_ids)} jobs."}
     except Exception as e:
         logger.error(f"Error during bulk deletion of jobs: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to delete jobs")
