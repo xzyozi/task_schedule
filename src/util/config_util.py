@@ -156,7 +156,8 @@ class AppConfig:
 
     @property
     def email_config(self) -> dict:
-        email_conf = self.get("email", {})
+        # 共有の設定 dict に秘密値を書き込まないよう、コピーに設定して返す
+        email_conf = dict(self.get("email", {}) or {})
         password = os.getenv("EMAIL_SENDER_PASSWORD")
         if not password and email_conf.get("smtp_server"):
             logger.warning("EMAIL_SENDER_PASSWORD environment variable is not set. Email sending may fail.")
