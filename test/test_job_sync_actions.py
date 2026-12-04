@@ -145,4 +145,3 @@ def test_reconcile_keeps_the_internal_jobs_of_existing_definitions(
     job_sync.reconcile_jobs(scheduler, db_session)
 
     assert scheduler.get_job(manual_id) is not None
-
