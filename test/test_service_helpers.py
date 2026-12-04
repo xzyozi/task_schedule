@@ -1,5 +1,6 @@
 """service の整理で切り出した関数のテスト（Issue #34）。"""
 
+from datetime import datetime, timezone
 from typing import Any, List, Optional
 
 from modules.scheduler import models, schemas, service
@@ -34,7 +35,7 @@ def test_format_trigger() -> None:
 
 
 class _ScheduledJob:
-    def __init__(self, next_run_time: Optional[Any]) -> None:
+    def __init__(self, next_run_time: Optional[datetime]) -> None:
         self.next_run_time = next_run_time
 
 
@@ -42,12 +43,21 @@ def _workflow(is_enabled: bool = True) -> models.Workflow:
     return models.Workflow(id=1, name="wf", description=None, schedule="0 9 * * *", is_enabled=is_enabled)
 
 
+NEXT_RUN = datetime(2099, 1, 1, 9, 0, tzinfo=timezone.utc)
+
+
 def test_workflow_item_status() -> None:
     assert service._unified_workflow_item(_workflow(), {}).status == "disabled"
-    assert service._unified_workflow_item(_workflow(), {"workflow_1": _ScheduledJob("t")}).status == "enabled"
+
+    enabled = service._unified_workflow_item(_workflow(), {"workflow_1": _ScheduledJob(NEXT_RUN)})
+    assert enabled.status == "enabled"
+    assert enabled.next_run_time == NEXT_RUN
+
     assert service._unified_workflow_item(_workflow(), {"workflow_1": _ScheduledJob(None)}).status == "paused"
-    disabled = service._unified_workflow_item(_workflow(is_enabled=False), {"workflow_1": _ScheduledJob("t")})
+
+    disabled = service._unified_workflow_item(_workflow(is_enabled=False), {"workflow_1": _ScheduledJob(NEXT_RUN)})
     assert disabled.status == "disabled"
+    assert disabled.next_run_time is None
 
 
 def test_create_and_update_workflow_steps(db_session: Any) -> None:
