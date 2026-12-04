@@ -124,7 +124,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         }
 
         if (action) {
-            fetch(`${getApiBaseUrl()}/scheduler/jobs/${schedulerId}/${action}`, { // Use getApiBaseUrl()
+            fetch(`${getApiBaseUrl()}/api/scheduler/jobs/${schedulerId}/${action}`, { // Use getApiBaseUrl()
                 method: 'POST'
             })
                 .then(response => {
