@@ -201,15 +201,12 @@ def run_now(scheduler: BaseScheduler, job_def: models.JobDefinition) -> str:
 
 def auto_resume_job(job_id: str) -> None:
     """再開日時に到達した一時停止を解除する。再開用のジョブから呼ばれる。"""
-    db = next(database.get_db())
-    try:
+    with database.session_scope() as db:
         job_def = db.get(models.JobDefinition, job_id)
         if job_def is None or not job_def.is_paused:
             return
         set_paused(scheduler_instance.scheduler, db, job_def, paused=False)
         logger.info(f"Job '{job_id}' was resumed automatically.")
-    finally:
-        db.close()
 
 
 def _owner_job_id(scheduled_id: str) -> Optional[str]:
@@ -259,8 +256,5 @@ def reconcile_jobs(scheduler: BaseScheduler, db: Session) -> None:
 
 def reconcile_jobs_from_db() -> None:
     """起動時の全件照合を、新しい DB セッションで行う。"""
-    db = next(database.get_db())
-    try:
+    with database.session_scope() as db:
         reconcile_jobs(scheduler_instance.scheduler, db)
-    finally:
-        db.close()

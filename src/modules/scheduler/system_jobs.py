@@ -146,8 +146,5 @@ def sync_system_jobs(db: Session, path: Path) -> None:
 
 def sync_system_jobs_from_yaml(path: Path) -> None:
     """起動時の反映を、新しい DB セッションで行う。"""
-    db = next(database.get_db())
-    try:
+    with database.session_scope() as db:
         sync_system_jobs(db, path)
-    finally:
-        db.close()

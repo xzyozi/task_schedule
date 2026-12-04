@@ -64,13 +64,10 @@ def sync_workflows_from_db() -> None:
     Loads all enabled workflows from the database and schedules them.
     """
     logger.info("Syncing workflows from database...")
-    db = next(database.get_db())
-    try:
+    with database.session_scope() as db:
         workflows = db.query(models.Workflow).filter(models.Workflow.is_enabled.is_(True)).all()
         for wf in workflows:
             schedule_workflow(wf)
-    finally:
-        db.close()
 
 
 def remove_workflow_job(workflow_id: int) -> None:
