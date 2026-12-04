@@ -106,13 +106,24 @@ def live_server() -> Generator[str, None, None]:
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
 
-    # time.sleep(1.5) の代わりにソケットポーリングで起動を動的検知
-    if not wait_for_port(SERVER_PORT, timeout=5.0):
+    # 起動の完了は、このサーバー自身の started フラグで判定する。
+    # ポートに接続できるかだけで判定すると、前のモジュールのサーバーがまだ同じポートに残っているとき、
+    # それを起動完了と取り違えて、前のサーバーが終了した直後のテストが接続エラーになる。
+    deadline = time.time() + 30.0
+    while not server.started and thread.is_alive() and time.time() < deadline:
+        time.sleep(0.05)
+    if not server.started:
+        server.should_exit = True
         raise RuntimeError("FastAPI live server failed to start within timeout.")
+    if not wait_for_port(SERVER_PORT, timeout=5.0):
+        raise RuntimeError("FastAPI live server is not accepting connections.")
 
     yield BASE_URL
 
     server.should_exit = True
+    # 終了を待つ。待たないと、次のモジュールのサーバーの起動と、このサーバーの終了処理
+    # （スケジューラの停止、ロックの解放）が重なる。
+    thread.join(timeout=30.0)
     app.dependency_overrides.clear()
     del app.state.live_session_factory
     Base.metadata.drop_all(bind=engine)
