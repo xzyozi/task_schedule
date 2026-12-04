@@ -2,6 +2,8 @@ import argparse
 
 import uvicorn
 
+from util import logger_util
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Scheduler CLI.")
@@ -11,4 +13,7 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1", help="API server host. (default: 127.0.0.1)")
     parser.add_argument("--reload", action="store_true", help="Enable auto-reload (development only).")
     args = parser.parse_args()
+    if args.reload:
+        # 自動再起動の子プロセスがログファイルに出力しないよう、起動前に伝える
+        logger_util.mark_dev_reload()
     uvicorn.run("main:app", host=args.host, port=args.port, reload=args.reload)

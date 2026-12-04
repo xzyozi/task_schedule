@@ -18,7 +18,7 @@ from util import logger_util
 from util.config_util import config
 from webgui.router import router as webgui_router
 
-logger_util.setup_logging(log_file_path=str(config.log_file_path))
+logger_util.setup_logging(log_file_path=str(config.log_file_path), enable_file=not logger_util.is_dev_reload())
 logger = logger_util.get_logger(__name__)
 
 
@@ -70,6 +70,10 @@ if __name__ == "__main__":
     # ファイル変更による自動再起動は開発時だけに使う（TSK-ADR-001 2.4 節）
     parser.add_argument("--reload", action="store_true", help="Enable auto-reload on file changes (development only).")
     args = parser.parse_args()
+
+    if args.reload:
+        # 子プロセスもファイルへ出力しないよう、起動前に伝える
+        logger_util.mark_dev_reload()
 
     uvicorn.run(
         "main:app",
