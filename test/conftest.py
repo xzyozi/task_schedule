@@ -98,6 +98,8 @@ def live_server() -> Generator[str, None, None]:
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    # E2E テストが、ライブサーバーと同じ DB に直接データを用意できるようにする（live_server_db を参照）
+    app.state.live_session_factory = TestingSessionLocal
 
     config = uvicorn.Config(app, host="127.0.0.1", port=SERVER_PORT, log_level="warning")
     server = uvicorn.Server(config)
@@ -112,4 +114,15 @@ def live_server() -> Generator[str, None, None]:
 
     server.should_exit = True
     app.dependency_overrides.clear()
+    del app.state.live_session_factory
     Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture(scope="module")
+def live_server_db(live_server: str) -> Generator[Session, None, None]:
+    """ライブサーバーが使っている DB のセッション。システムジョブなど、API で作れないデータを用意するときに使う。"""
+    session: Session = app.state.live_session_factory()
+    try:
+        yield session
+    finally:
+        session.close()
