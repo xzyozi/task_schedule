@@ -64,11 +64,12 @@ Once running, access the Web GUI by navigating to `http://127.0.0.1:8000` in you
 
 The scheduler runs inside the web server process (TSK-ADR-001). Follow these rules so that jobs are not run twice or interrupted.
 
-|                             | Development                                                                  | Normal operation                                                  |
-| :-------------------------- | :--------------------------------------------------------------------------- | :---------------------------------------------------------------- |
-| Command                     | `python src/main.py --reload` (`scripts\start_dev.bat`)                      | `python src/main.py` or `task-scheduler`                          |
-| Auto-reload on file changes | Enabled. Each restart stops the scheduler, and running jobs are not recorded | Disabled. Restart the server to apply code or `jobs.yaml` changes |
-| Number of server processes  | 1                                                                            | 1. Do not use multiple uvicorn workers                            |
+|                                                       | Development                                                                  | Normal operation                                                  |
+| :---------------------------------------------------- | :--------------------------------------------------------------------------- | :---------------------------------------------------------------- |
+| Command                                               | `python src/main.py --reload` (`scripts\start_dev.bat`)                      | `python src/main.py` or `task-scheduler`                          |
+| Auto-reload on file changes                           | Enabled. Each restart stops the scheduler, and running jobs are not recorded | Disabled. Restart the server to apply code or `jobs.yaml` changes |
+| Log file (`logging.file_path`, default `log/app.log`) | Not written. Logs go to the console only                                     | Written with rotation (5 MB x 5 files)                            |
+| Number of server processes                            | 1                                                                            | 1. Do not use multiple uvicorn workers                            |
 
 - **Only one scheduler per database.** At startup, the server locks a file in `scheduler.lock_dir` (default `~/.task_schedule/locks`). If another server is already running against the same database on this machine, the second one stops with an error. This does not protect against servers on other machines that share one PostgreSQL database.
 - **System jobs (`jobs.yaml`)** are applied at startup. Jobs removed from the file are deleted from the database on the next startup. See TSK-FT-002, chapter 3.

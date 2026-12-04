@@ -3,8 +3,25 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 import sys
+from typing import List, Optional
 
 _logger_initialized = False
+
+# 自動再起動（--reload）で起動したことを、uvicorn が起動する子プロセスへ伝える環境変数。
+# 自動再起動では、親プロセスと子プロセスが同じログファイルを開くことになり、
+# Windows ではローテーション時の名前変更が失敗するため、開発時はファイルに出力しない。
+DEV_RELOAD_ENV = "TASK_SCHEDULER_DEV_RELOAD"
+
+
+def is_dev_reload(argv: Optional[List[str]] = None) -> bool:
+    """自動再起動（--reload）で起動しているかを返す。親プロセスはコマンドライン、子プロセスは環境変数で判定する。"""
+    args = sys.argv if argv is None else argv
+    return os.environ.get(DEV_RELOAD_ENV) == "1" or "--reload" in args
+
+
+def mark_dev_reload() -> None:
+    """自動再起動で起動することを、これから起動する子プロセスに伝える。uvicorn.run の前に呼ぶ。"""
+    os.environ[DEV_RELOAD_ENV] = "1"
 
 
 class ColoredFormatter(logging.Formatter):
@@ -34,10 +51,13 @@ def setup_logging(
     use_colors: bool = True,
     console_level: int = logging.INFO,
     file_level: int = logging.DEBUG,
+    enable_file: bool = True,
 ) -> None:
     """
     Configures a logger that outputs to both console and a rotating file.
     This function should ideally be called once at the application's entry point.
+
+    enable_file が False の場合は、ファイルを作らずコンソールだけに出力する（開発時の --reload 用）。
     """
     global _logger_initialized
     if _logger_initialized:
@@ -75,15 +95,25 @@ def setup_logging(
         # print(f"Created log directory: {log_dir}") # For debugging if needed
 
     # File Handler (rotating)
-    file_handler = RotatingFileHandler(
-        log_file_path,
-        maxBytes=1024 * 1024 * 5,  # 5 MB
-        backupCount=5,
-    )
-    file_handler.setLevel(file_level)
-    file_formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(filename)s:%(lineno)d - %(message)s")
-    file_handler.setFormatter(file_formatter)
-    # root_logger.addHandler(file_handler)
+    file_error: Optional[OSError] = None
+    if enable_file:
+        try:
+            file_handler = RotatingFileHandler(
+                log_file_path,
+                maxBytes=1024 * 1024 * 5,  # 5 MB
+                backupCount=5,
+                encoding="utf-8",
+            )
+        except OSError as e:
+            # ログファイルを開けなくても、アプリの起動は止めずにコンソールだけに出す
+            file_error = e
+        else:
+            file_handler.setLevel(file_level)
+            file_formatter = logging.Formatter(
+                "%(asctime)s - %(name)s - %(levelname)s - %(filename)s:%(lineno)d - %(message)s"
+            )
+            file_handler.setFormatter(file_formatter)
+            root_logger.addHandler(file_handler)
 
     # Set specific loggers for libraries that might be too verbose
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
@@ -95,7 +125,12 @@ def setup_logging(
     # Now that logging is set up, get a logger for logger_util itself
     logger = get_logger(__name__)
 
-    logger.info("Logging initialized.")
+    if not enable_file:
+        logger.info("Logging initialized (console only).")
+    elif file_error is not None:
+        logger.warning(f"Could not open the log file '{log_file_path}'. Logging to the console only: {file_error}")
+    else:
+        logger.info(f"Logging initialized. Log file: {log_file_path}")
 
 
 def get_logger(name: str) -> logging.Logger:
