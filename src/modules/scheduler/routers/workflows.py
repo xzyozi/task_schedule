@@ -102,7 +102,7 @@ def run_workflow_immediately(workflow_id: int, db: Session = Depends(get_db)) ->
         raise HTTPException(status_code=404, detail="Workflow not found")
 
     try:
-        result = service.run_workflow_immediately(db, workflow_id=workflow_id)
+        result = service.run_workflow_immediately(workflow_id=workflow_id)
         return result
     except Exception as e:
         logger.error(f"Error triggering immediate run for workflow {workflow_id}: {e}", exc_info=True)

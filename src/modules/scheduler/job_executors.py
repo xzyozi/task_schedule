@@ -1,4 +1,5 @@
 import base64
+from contextlib import contextmanager
 from datetime import timedelta
 import json
 import os
@@ -8,7 +9,7 @@ import shlex
 import subprocess
 import sys
 import traceback
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Iterator, Optional
 import uuid
 
 from pydantic import ValidationError
@@ -160,6 +161,65 @@ def _execute_subprocess(
 # --- New Job Executors ---
 
 
+def _failure_result(stderr: str) -> Dict[str, Any]:
+    return {"stdout": "", "stderr": stderr, "exit_code": 1, "return_value": None}
+
+
+@contextmanager
+def _use_session(db: Optional[Session]) -> Iterator[Session]:
+    """呼び出し側のセッションがあればそれを使い、なければ新しいセッションを開いて最後に閉じる。"""
+    if db is not None:
+        yield db
+        return
+    with database.session_scope() as session:
+        yield session
+
+
+class _JobLog:
+    """1回のジョブ実行の記録（ProcessExecutionLog）。開始前に失敗した場合は何も記録しない。"""
+
+    def __init__(self, db: Session, job_id: str, workflow_run_id: Optional[int]) -> None:
+        self.db = db
+        self.job_id = job_id
+        self.workflow_run_id = workflow_run_id
+        self.entry: Optional[models.ProcessExecutionLog] = None
+
+    def start(self, command: str) -> None:
+        self.entry = _log_job_start(self.db, self.job_id, command, workflow_run_id=self.workflow_run_id)
+
+    def end(self, exit_code: int, stdout: str = "", stderr: str = "") -> None:
+        if self.entry is not None:
+            _log_job_end(self.entry, exit_code=exit_code, stdout=stdout, stderr=stderr)
+
+
+def _run_logged_job(
+    kind: str,
+    job_id: str,
+    db: Optional[Session],
+    workflow_run_id: Optional[int],
+    body: Callable[[_JobLog], Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    各 executor に共通の、セッション管理・例外処理・実行記録の確定を行う。
+    body は実行記録の開始と終了を自分で記録し、結果を返す。例外はここで失敗として記録する。
+    """
+    with _use_session(db) as session:
+        job_log = _JobLog(session, job_id, workflow_run_id)
+        try:
+            result = body(job_log)
+        except ValidationError as e:
+            logger.error(f"Invalid parameters for {kind} job '{job_id}': {e}")
+            result = _failure_result(str(e))
+            job_log.end(exit_code=1, stderr=str(e))
+        except Exception as e:
+            logger.error(f"Error in {kind} job '{job_id}': {e}", exc_info=True)
+            details = traceback.format_exc()
+            result = _failure_result(details)
+            job_log.end(exit_code=1, stderr=details)
+        session.commit()
+        return result
+
+
 def execute_shell_job(
     job_id: str,
     task_params: dict,
@@ -168,47 +228,24 @@ def execute_shell_job(
     timeout: Optional[int] = None,
     run_in_background: bool = False,
 ) -> Dict[str, Any]:
-    db_session = db if db else next(database.get_db())
-    local_session = not db
+    def body(job_log: _JobLog) -> Dict[str, Any]:
+        params = schemas.ShellJobParams.model_validate(task_params)
+        job_log.start(params.command)
 
-    try:
-        log_entry = None
-        try:
-            params = schemas.ShellJobParams.model_validate(task_params)
-            log_entry = _log_job_start(db_session, job_id, params.command, workflow_run_id=workflow_run_id)
+        result = _execute_subprocess(
+            command_to_run=_split_shell_command(params.command),
+            cwd=params.cwd,
+            env=params.env,
+            run_in_background=run_in_background,
+            timeout=timeout if timeout is not None else params.timeout,
+        )
+        if result["exit_code"] == 0:
+            logger.info(f"Shell job '{job_id}' completed successfully. Output:\n{result['stdout']}")
 
-            command_list = _split_shell_command(params.command)
+        job_log.end(**result)
+        return result
 
-            result = _execute_subprocess(
-                command_to_run=command_list,
-                cwd=params.cwd,
-                env=params.env,
-                run_in_background=run_in_background,
-                timeout=timeout if timeout is not None else params.timeout,
-            )
-            if result["exit_code"] == 0:
-                logger.info(f"Shell job '{job_id}' completed successfully. Output:\n{result['stdout']}")
-
-            _log_job_end(log_entry, **result)
-            db_session.commit()
-            return result
-        except ValidationError as e:
-            logger.error(f"Invalid parameters for shell job '{job_id}': {e}")
-            result = {"stdout": "", "stderr": str(e), "exit_code": 1, "return_value": None}
-            if log_entry:
-                _log_job_end(log_entry, exit_code=1, stdout="", stderr=str(e))
-            db_session.commit()
-            return result
-        except Exception as e:
-            logger.error(f"Error in execute_shell_job for job '{job_id}': {e}", exc_info=True)
-            result = {"stdout": "", "stderr": traceback.format_exc(), "exit_code": 1, "return_value": None}
-            if log_entry:
-                _log_job_end(log_entry, exit_code=1, stdout="", stderr=traceback.format_exc())
-            db_session.commit()
-            return result
-    finally:
-        if local_session:
-            db_session.close()
+    return _run_logged_job("shell", job_id, db, workflow_run_id, body)
 
 
 def execute_python_job(
@@ -218,151 +255,121 @@ def execute_python_job(
     workflow_run_id: Optional[int] = None,
     timeout: Optional[int] = None,
 ) -> Dict[str, Any]:
-    db_session = db if db else next(database.get_db())
-    local_session = not db
+    def body(job_log: _JobLog) -> Dict[str, Any]:
+        module = task_params.get("module")
+        function = task_params.get("function")
 
-    try:
-        log_entry = None
+        if not module or not function:
+            raise ValueError("'module' and 'function' are required for Python jobs.")
+
+        target_func_path = f"{module}:{function}"
+        job_log.start(target_func_path)
+
+        # Collect all non-standard params to be passed to the task function.
+        func_kwargs = {
+            k: v
+            for k, v in task_params.items()
+            if k not in ["task_type", "module", "function", "args", "cwd", "timeout"]
+        }
+
+        # Defensively handle cases where params might be incorrectly nested under a 'kwargs' key from the UI/DB.
+        if len(func_kwargs) == 1 and "kwargs" in func_kwargs and isinstance(func_kwargs.get("kwargs"), dict):
+            func_kwargs = func_kwargs["kwargs"]
+
+        # For tasks decorated with @task, we expect all parameters to be passed
+        # in a single dictionary argument named 'params'.
+        payload_kwargs = {"params": func_kwargs}
+
         try:
-            module = task_params.get("module")
-            function = task_params.get("function")
+            payload = json.dumps({"args": task_params.get("args", []), "kwargs": payload_kwargs})
+            encoded_payload = base64.b64encode(payload.encode("utf-8")).decode("utf-8")
+        except (TypeError, OverflowError) as e:
+            err_msg = f"Failed to serialize arguments for Python job: {e}. Arguments must be JSON-serializable."
+            job_log.end(exit_code=1, stderr=err_msg)
+            return _failure_result(err_msg)
 
-            if not module or not function:
-                raise ValueError("'module' and 'function' are required for Python jobs.")
+        wrapper_path = Path(__file__).parent.joinpath("python_job_wrapper.py")
+        command_to_run = [sys.executable, str(wrapper_path), target_func_path, encoded_payload]
 
-            target_func_path = f"{module}:{function}"
-            log_entry = _log_job_start(db_session, job_id, target_func_path, workflow_run_id=workflow_run_id)
+        subprocess_result = _execute_subprocess(
+            command_to_run=command_to_run,
+            cwd=task_params.get("cwd"),
+            timeout=timeout if timeout is not None else task_params.get("timeout"),
+        )
 
-            # Collect all non-standard params to be passed to the task function.
-            func_kwargs = {
-                k: v
-                for k, v in task_params.items()
-                if k not in ["task_type", "module", "function", "args", "cwd", "timeout"]
-            }
+        exit_code = int(subprocess_result["exit_code"])
+        raw_stdout = str(subprocess_result["stdout"])
+        raw_stderr = str(subprocess_result["stderr"])
 
-            # Defensively handle cases where params might be incorrectly nested under a 'kwargs' key from the UI/DB.
-            if len(func_kwargs) == 1 and "kwargs" in func_kwargs and isinstance(func_kwargs.get("kwargs"), dict):
-                func_kwargs = func_kwargs["kwargs"]
+        return_value = None
+        final_stdout = raw_stdout  # Default to raw stdout
 
-            # For tasks decorated with @task, we expect all parameters to be passed
-            # in a single dictionary argument named 'params'.
-            payload_kwargs = {"params": func_kwargs}
-
+        if exit_code == 0 and raw_stdout:
             try:
-                payload = json.dumps({"args": task_params.get("args", []), "kwargs": payload_kwargs})
-                encoded_payload = base64.b64encode(payload.encode("utf-8")).decode("utf-8")
-            except (TypeError, OverflowError) as e:
-                err_msg = f"Failed to serialize arguments for Python job: {e}. Arguments must be JSON-serializable."
-                result = {"stdout": "", "stderr": err_msg, "exit_code": 1, "return_value": None}
-                _log_job_end(log_entry, exit_code=1, stdout="", stderr=err_msg)
-                db_session.commit()
-                return result
+                # The wrapper script outputs a JSON with 'return_value'
+                output_data = json.loads(raw_stdout)
+                return_value = output_data.get("return_value")
+                # For logging and DB storage, use the cleaner, unescaped return value.
+                # Coerce to string just in case the return value isn't a string itself.
+                final_stdout = str(return_value) if return_value is not None else ""
+            except json.JSONDecodeError:
+                # Output wasn't JSON, so the raw stdout is the only thing we have.
+                pass
 
-            wrapper_path = Path(__file__).parent.joinpath("python_job_wrapper.py")
-            command_to_run = [sys.executable, str(wrapper_path), target_func_path, encoded_payload]
+        subprocess_result["return_value"] = return_value
 
-            subprocess_result = _execute_subprocess(
-                command_to_run=command_to_run,
-                cwd=task_params.get("cwd"),
-                timeout=timeout if timeout is not None else task_params.get("timeout"),
-            )
+        # Log the "real" output for the user to see
+        if exit_code == 0:
+            logger.info(f"Python job '{job_id}' completed successfully. Output:\n{final_stdout}")
 
-            exit_code = int(subprocess_result["exit_code"])
-            raw_stdout = str(subprocess_result["stdout"])
-            raw_stderr = str(subprocess_result["stderr"])
+        job_log.end(exit_code=exit_code, stdout=final_stdout, stderr=raw_stderr)
+        return subprocess_result
 
-            return_value = None
-            final_stdout = raw_stdout  # Default to raw stdout
-
-            if exit_code == 0 and raw_stdout:
-                try:
-                    # The wrapper script outputs a JSON with 'return_value'
-                    output_data = json.loads(raw_stdout)
-                    return_value = output_data.get("return_value")
-                    # For logging and DB storage, use the cleaner, unescaped return value.
-                    # Coerce to string just in case the return value isn't a string itself.
-                    final_stdout = str(return_value) if return_value is not None else ""
-                except json.JSONDecodeError:
-                    # Output wasn't JSON, so the raw stdout is the only thing we have.
-                    pass
-
-            subprocess_result["return_value"] = return_value
-
-            # Log the "real" output for the user to see
-            if exit_code == 0:
-                logger.info(f"Python job '{job_id}' completed successfully. Output:\n{final_stdout}")
-
-            _log_job_end(log_entry, exit_code=exit_code, stdout=final_stdout, stderr=raw_stderr)
-            db_session.commit()
-            return subprocess_result
-
-        except Exception as e:
-            logger.error(f"Error in execute_python_job for job '{job_id}': {e}", exc_info=True)
-            result = {"stdout": "", "stderr": traceback.format_exc(), "exit_code": 1, "return_value": None}
-            if log_entry:
-                _log_job_end(log_entry, exit_code=1, stdout="", stderr=traceback.format_exc())
-            db_session.commit()
-            return result
-    finally:
-        if local_session:
-            db_session.close()
+    return _run_logged_job("python", job_id, db, workflow_run_id, body)
 
 
 def execute_email_job(
     job_id: str, task_params: dict, db: Optional[Session] = None, workflow_run_id: Optional[int] = None
 ) -> Dict[str, Any]:
-    db_session = db if db else next(database.get_db())
-    local_session = not db
+    def body(job_log: _JobLog) -> Dict[str, Any]:
+        params = schemas.EmailJobParams.model_validate(task_params)
+        job_log.start(f"send_email to:{params.to_email} subject:{params.subject}")
 
-    try:
-        log_entry = None
-        try:
-            params = schemas.EmailJobParams.model_validate(task_params)
-            log_command = f"send_email to:{params.to_email} subject:{params.subject}"
-            log_entry = _log_job_start(db_session, job_id, log_command, workflow_run_id=workflow_run_id)
+        email_kwargs = params.model_dump()
+        email_kwargs.pop("task_type", None)
+        email_kwargs["job_id"] = job_id
+        # 任意パスのファイルをメール添付で外部送信できないよう、work_dir 内に限定する
+        email_kwargs["image_paths"] = _resolve_attachment_paths(email_kwargs.get("image_paths"))
+        email_tasks.send_email_task(**email_kwargs)
 
-            try:
-                email_kwargs = params.model_dump()
-                email_kwargs.pop("task_type", None)
-                email_kwargs["job_id"] = job_id
-                # 任意パスのファイルをメール添付で外部送信できないよう、work_dir 内に限定する
-                email_kwargs["image_paths"] = _resolve_attachment_paths(email_kwargs.get("image_paths"))
-                email_tasks.send_email_task(**email_kwargs)
-                result = {"stdout": "Email sent successfully.", "stderr": "", "exit_code": 0, "return_value": None}
-                _log_job_end(log_entry, exit_code=0, stdout="Email sent successfully.", stderr="")
-            except Exception as e:
-                logger.error(f"Email sending failed for job '{job_id}': {e}", exc_info=True)
-                result = {"stdout": "", "stderr": traceback.format_exc(), "exit_code": 1, "return_value": None}
-                _log_job_end(log_entry, exit_code=1, stdout="", stderr=traceback.format_exc())
+        message = "Email sent successfully."
+        job_log.end(exit_code=0, stdout=message)
+        return {"stdout": message, "stderr": "", "exit_code": 0, "return_value": None}
 
-            db_session.commit()
-            return result
-        except ValidationError as e:
-            logger.error(f"Invalid parameters for email job '{job_id}': {e}")
-            result = {"stdout": "", "stderr": str(e), "exit_code": 1, "return_value": None}
-            if log_entry:
-                _log_job_end(log_entry, exit_code=1, stdout="", stderr=str(e))
-            db_session.commit()
-            return result
-        except Exception as e:
-            logger.error(f"Error in execute_email_job for job '{job_id}': {e}", exc_info=True)
-            result = {"stdout": "", "stderr": traceback.format_exc(), "exit_code": 1, "return_value": None}
-            if log_entry:
-                _log_job_end(log_entry, exit_code=1, stdout="", stderr=traceback.format_exc())
-            db_session.commit()
-            return result
-    finally:
-        if local_session:
-            db_session.close()
+    return _run_logged_job("email", job_id, db, workflow_run_id, body)
 
 
-# --- Scheduled Job Entry Point ---
+# --- Task Type Dispatch ---
 
-_SCHEDULED_EXECUTORS: Dict[str, Callable[..., Dict[str, Any]]] = {
+# task_type ごとの executor。定周期実行とワークフローのステップで共通に使う
+_TASK_EXECUTORS: Dict[str, Callable[..., Dict[str, Any]]] = {
     "python": execute_python_job,
     "shell": execute_shell_job,
     "email": execute_email_job,
 }
+
+
+def _execution_options(task_type: str, timeout: Optional[int], run_in_background: bool) -> Dict[str, Any]:
+    """task_type ごとに executor が受け付ける実行オプションだけを返す。"""
+    options: Dict[str, Any] = {}
+    if task_type in ("python", "shell"):
+        options["timeout"] = timeout
+    if task_type == "shell":
+        options["run_in_background"] = run_in_background
+    return options
+
+
+# --- Scheduled Job Entry Point ---
 
 
 def run_scheduled_job(
@@ -378,7 +385,7 @@ def run_scheduled_job(
     失敗した場合は、設定の回数まで再試行を予約する。再試行をすべて終えても失敗した場合は、
     失敗を通知する（TSK-BD-001 8 章「失敗時の再試行と通知」）。
     """
-    executor = _SCHEDULED_EXECUTORS.get(task_type)
+    executor = _TASK_EXECUTORS.get(task_type)
     if executor is None:
         message = f"Unknown task type '{task_type}' for job '{job_id}'."
         logger.error(message)
@@ -455,8 +462,11 @@ def _notify_failure(job_id: str, result: Dict[str, Any]) -> None:
 
 
 def run_workflow(workflow_id: int, job_id: Optional[str] = None, db: Optional[Session] = None) -> None:
-    db_session = db if db else next(database.get_db())
-    local_session = not db
+    with _use_session(db) as db_session:
+        _run_workflow_in_session(workflow_id, db_session)
+
+
+def _run_workflow_in_session(workflow_id: int, db_session: Session) -> None:
     workflow_run = None
     workflow = None  # Initialize workflow to None
     final_status = "COMPLETED"  # Assume success initially
@@ -491,36 +501,19 @@ def run_workflow(workflow_id: int, job_id: Optional[str] = None, db: Optional[Se
 
             try:
                 task_type = step.task_parameters.get("task_type")
-
-                step_result = None
-                if task_type == "python":
-                    step_result = execute_python_job(
-                        job_id=step_job_id,
-                        task_params=step.task_parameters,
-                        db=db_session,
-                        workflow_run_id=workflow_run.id,
-                        timeout=step.timeout,
-                    )
-                elif task_type == "shell":
-                    step_result = execute_shell_job(
-                        job_id=step_job_id,
-                        task_params=step.task_parameters,
-                        db=db_session,
-                        workflow_run_id=workflow_run.id,
-                        timeout=step.timeout,
-                        run_in_background=bool(step.run_in_background),
-                    )
-                elif task_type == "email":
-                    step_result = execute_email_job(
-                        job_id=step_job_id,
-                        task_params=step.task_parameters,
-                        db=db_session,
-                        workflow_run_id=workflow_run.id,
-                    )
-                else:
+                executor = _TASK_EXECUTORS.get(str(task_type))
+                if executor is None:
                     logger.error(f"Unknown step task_type: {task_type} for step '{step.name}'")
                     final_status = "FAILED"
                     break
+
+                step_result = executor(
+                    job_id=step_job_id,
+                    task_params=step.task_parameters,
+                    db=db_session,
+                    workflow_run_id=workflow_run.id,
+                    **_execution_options(str(task_type), step.timeout, bool(step.run_in_background)),
+                )
 
                 if step_result.get("exit_code", 1) != 0:
                     if step.on_failure == "stop":
@@ -550,6 +543,3 @@ def run_workflow(workflow_id: int, job_id: Optional[str] = None, db: Optional[Se
 
         workflow_name = workflow.name if workflow else f"ID {workflow_id}"
         logger.info(f"Workflow '{workflow_name}' finished with status {final_status}.")
-
-        if local_session:
-            db_session.close()

@@ -12,7 +12,7 @@ pd.set_option('display.max_columns', None)
 # +----------------------------------------------------------------
 #  csv 
 # +----------------------------------------------------------------
-DATA_CSV = r"C:\Users\xzyoi\Desktop\python\task_schedule\schedules.csv"
+DATA_CSV = r"<project_root>\schedules.csv"
 
 data_csv = pd.read_csv(DATA_CSV)
 

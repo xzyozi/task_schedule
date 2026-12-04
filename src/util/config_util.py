@@ -147,6 +147,12 @@ class AppConfig:
         return candidate
 
     @property
+    def log_file_path(self) -> Path:
+        """アプリのログファイルのパス。相対パスはプロジェクトルートを起点にする。"""
+        path = Path(self.get("logging.file_path", "log/app.log")).expanduser()
+        return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
+
+    @property
     def scheduler_timezone(self) -> Optional[str]:
         """既定のタイムゾーンの明示値。未設定ならサーバーのタイムゾーンを使う（TSK-ADR-001 2.7 節）。"""
         value = self.get("scheduler.timezone")

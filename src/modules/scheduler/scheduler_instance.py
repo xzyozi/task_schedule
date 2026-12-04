@@ -2,7 +2,7 @@ import atexit
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from apscheduler.executors.pool import ProcessPoolExecutor, ThreadPoolExecutor
+from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -14,9 +14,9 @@ logger = logger_util.get_logger(__name__)
 
 jobstores = {"default": SQLAlchemyJobStore(url=settings.DATABASE_URL)}
 
+# ジョブはサブプロセスで実行するため、スレッドプールだけを使う
 executors = {
     "default": ThreadPoolExecutor(20),
-    "processpool": ProcessPoolExecutor(5),
 }
 
 # 同一ジョブの重複実行を既定で防ぎ、停止中に過ぎた予定は1回にまとめる（TSK-ADR-001 2.5、2.6 節）

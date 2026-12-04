@@ -18,7 +18,7 @@ from util import logger_util
 from util.config_util import config
 from webgui.router import router as webgui_router
 
-logger_util.setup_logging(log_file_path="log/app.log")
+logger_util.setup_logging(log_file_path=str(config.log_file_path))
 logger = logger_util.get_logger(__name__)
 
 

@@ -1,5 +1,6 @@
+from contextlib import contextmanager
 import logging
-from typing import Any, Generator, Optional
+from typing import Any, Generator, Iterator, Optional
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -63,6 +64,20 @@ def init_db() -> None:
         except Exception as e:
             logger.critical(f"Failed to initialize database: {e}", exc_info=True)
             raise
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    """
+    FastAPI の依存性注入を使わない処理（スケジューラから呼ばれるジョブなど）で使う DB セッション。
+    with を抜けると必ずセッションを閉じる。commit は呼び出し側で行う。
+    """
+    generator = get_db()
+    session = next(generator)
+    try:
+        yield session
+    finally:
+        generator.close()
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -44,7 +44,7 @@ def test_failure_schedules_retry(
     scheduler: BackgroundScheduler, notified: List[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_max_retries(monkeypatch, 2)
-    monkeypatch.setitem(job_executors._SCHEDULED_EXECUTORS, "shell", failing_executor)
+    monkeypatch.setitem(job_executors._TASK_EXECUTORS, "shell", failing_executor)
 
     job_executors.run_scheduled_job(job_id="job_a", task_type="shell", task_params=TASK_PARAMS)
 
@@ -58,7 +58,7 @@ def test_failure_after_last_retry_notifies(
     scheduler: BackgroundScheduler, notified: List[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_max_retries(monkeypatch, 2)
-    monkeypatch.setitem(job_executors._SCHEDULED_EXECUTORS, "shell", failing_executor)
+    monkeypatch.setitem(job_executors._TASK_EXECUTORS, "shell", failing_executor)
 
     job_executors.run_scheduled_job(job_id="job_a", task_type="shell", task_params=TASK_PARAMS, attempt=2)
 
@@ -70,7 +70,7 @@ def test_success_does_not_retry(
     scheduler: BackgroundScheduler, notified: List[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_max_retries(monkeypatch, 2)
-    monkeypatch.setitem(job_executors._SCHEDULED_EXECUTORS, "shell", succeeding_executor)
+    monkeypatch.setitem(job_executors._TASK_EXECUTORS, "shell", succeeding_executor)
 
     job_executors.run_scheduled_job(job_id="job_a", task_type="shell", task_params=TASK_PARAMS)
 
@@ -82,7 +82,7 @@ def test_manual_run_does_not_retry(
     scheduler: BackgroundScheduler, notified: List[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_max_retries(monkeypatch, 2)
-    monkeypatch.setitem(job_executors._SCHEDULED_EXECUTORS, "shell", failing_executor)
+    monkeypatch.setitem(job_executors._TASK_EXECUTORS, "shell", failing_executor)
 
     job_executors.run_scheduled_job(job_id="job_a", task_type="shell", task_params=TASK_PARAMS, allow_retry=False)
 
@@ -94,7 +94,7 @@ def test_retries_disabled_by_default_notifies_on_first_failure(
     scheduler: BackgroundScheduler, notified: List[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_max_retries(monkeypatch, 0)
-    monkeypatch.setitem(job_executors._SCHEDULED_EXECUTORS, "shell", failing_executor)
+    monkeypatch.setitem(job_executors._TASK_EXECUTORS, "shell", failing_executor)
 
     job_executors.run_scheduled_job(job_id="job_a", task_type="shell", task_params=TASK_PARAMS)
 

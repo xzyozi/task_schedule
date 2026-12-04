@@ -39,16 +39,7 @@ class WorkflowCRUD(CRUDBase[models.Workflow, schemas.WorkflowCreate, schemas.Wor
         db.commit()
         db.refresh(db_workflow)
 
-        for step_in in obj_in.steps:
-            # Extract task_parameters from the Pydantic schema
-            task_parameters_data = step_in.task_parameters.model_dump()
-
-            step_data = step_in.model_dump(exclude={"task_parameters"})
-            # Add the task_parameters dictionary to the step_data
-            step_data["task_parameters"] = task_parameters_data
-
-            db_step = models.WorkflowStep(**step_data, workflow_id=db_workflow.id)
-            db.add(db_step)
+        self._add_steps(db, workflow_id=db_workflow.id, steps=obj_in.steps)
 
         db.commit()
         db.refresh(db_workflow)
@@ -78,20 +69,19 @@ class WorkflowCRUD(CRUDBase[models.Workflow, schemas.WorkflowCreate, schemas.Wor
             db.delete(step)
 
         # Create new steps
-        for step_in in obj_in.steps:
-            # Extract task_parameters from the Pydantic schema
-            task_parameters_data = step_in.task_parameters.model_dump()
-
-            step_data = step_in.model_dump(exclude={"task_parameters"})
-            # Add the task_parameters dictionary to the step_data
-            step_data["task_parameters"] = task_parameters_data
-
-            db_step = models.WorkflowStep(**step_data, workflow_id=db_obj.id)
-            db.add(db_step)
+        self._add_steps(db, workflow_id=db_obj.id, steps=obj_in.steps)
 
         db.commit()
         db.refresh(db_obj)
         return db_obj
+
+    @staticmethod
+    def _add_steps(db: Session, *, workflow_id: int, steps: List[schemas.WorkflowStepCreate]) -> None:
+        """ステップをセッションに追加する。commit は呼び出し側で行う。"""
+        for step_in in steps:
+            step_data = step_in.model_dump(exclude={"task_parameters"})
+            step_data["task_parameters"] = step_in.task_parameters.model_dump()
+            db.add(models.WorkflowStep(**step_data, workflow_id=workflow_id))
 
     def get(self, db: Session, id: int) -> Optional[models.Workflow]:
         """
@@ -482,88 +472,70 @@ def get_unified_jobs_list(db: Session) -> List[schemas.UnifiedJobItem]:
     """
     Retrieves a unified list of all jobs and workflows for dashboard display.
     """
-    unified_list = []
-
-    # Get all scheduled jobs from APScheduler
     scheduled_jobs = {job.id: job for job in scheduler_instance.scheduler.get_jobs()}
 
-    # 1. Process Job Definitions
-    jobs_in_db = db.query(models.JobDefinition).all()
-    for job_def in jobs_in_db:
-        job_id = job_def.id
-        scheduled_job = scheduled_jobs.get(job_id)
-        next_run = scheduled_job.next_run_time if scheduled_job is not None else None
-
-        # 状態はテーブルを正とする。無効と一時停止が両方の場合は無効を優先する（TSK-ADR-001 2.1 節）
-        if not job_def.is_enabled:
-            status = "disabled"
-        elif job_def.is_paused:
-            status = "paused"
-        else:
-            status = "enabled"
-
-        trigger_str = f"{job_def.trigger_type}: "
-        if job_def.trigger_type == "cron":
-            cron_fields = ["minute", "hour", "day", "month", "day_of_week"]
-            parts = []
-            for field in cron_fields:
-                value = job_def.trigger_config.get(field)
-                parts.append(str(value) if value is not None else "*")
-            trigger_str += " ".join(parts)
-        elif job_def.trigger_type == "interval":
-            parts = []
-            for unit in ["weeks", "days", "hours", "minutes", "seconds"]:
-                if job_def.trigger_config.get(unit, 0) > 0:
-                    parts.append(f"{job_def.trigger_config[unit]}{unit[0]}")
-            trigger_str += " ".join(parts)
-
-        unified_list.append(
-            schemas.UnifiedJobItem(
-                id=job_id,
-                type="job",
-                name=job_def.name or job_def.id,
-                description=job_def.description,
-                is_enabled=job_def.is_enabled,
-                schedule=trigger_str,
-                next_run_time=next_run,
-                status=status,
-            )
-        )
-
-    # 2. Process Workflows
-    workflows_in_db = db.query(models.Workflow).all()
-    for workflow in workflows_in_db:
-        job_id = f"workflow_{workflow.id}"
-        status = "disabled"  # Default to disabled
-        next_run = None
-
-        if workflow.is_enabled:
-            # Only if the workflow is enabled in the DB can it have an active status
-            if job_id in scheduled_jobs:
-                scheduled_job = scheduled_jobs[job_id]
-                next_run = scheduled_job.next_run_time
-                status = "paused" if scheduled_job.next_run_time is None else "enabled"
-            else:
-                # If enabled in DB but not scheduled (e.g. no cron string), it's effectively disabled.
-                status = "disabled"
-
-        unified_list.append(
-            schemas.UnifiedJobItem(
-                id=str(workflow.id),
-                type="workflow",
-                name=workflow.name,
-                description=workflow.description,
-                is_enabled=workflow.is_enabled,
-                schedule=workflow.schedule or "Not Scheduled",
-                next_run_time=next_run,
-                status=status,
-            )
-        )
-
+    unified_list = [_unified_job_item(job_def, scheduled_jobs) for job_def in db.query(models.JobDefinition).all()]
+    unified_list += [_unified_workflow_item(workflow, scheduled_jobs) for workflow in db.query(models.Workflow).all()]
     return unified_list
 
 
-def run_workflow_immediately(db: Session, workflow_id: int) -> Dict[str, str]:
+def _job_status(job_def: models.JobDefinition) -> str:
+    """状態はテーブルを正とする。無効と一時停止が両方の場合は無効を優先する（TSK-ADR-001 2.1 節）。"""
+    if not job_def.is_enabled:
+        return "disabled"
+    if job_def.is_paused:
+        return "paused"
+    return "enabled"
+
+
+def _format_trigger(trigger_type: str, trigger_config: Dict[str, Any]) -> str:
+    """ダッシュボードに表示するトリガーの文字列。"""
+    if trigger_type == "cron":
+        cron_fields = ["minute", "hour", "day", "month", "day_of_week"]
+        parts = ["*" if trigger_config.get(field) is None else str(trigger_config[field]) for field in cron_fields]
+    elif trigger_type == "interval":
+        units = ["weeks", "days", "hours", "minutes", "seconds"]
+        parts = [f"{trigger_config[unit]}{unit[0]}" for unit in units if trigger_config.get(unit, 0) > 0]
+    else:
+        parts = []
+    return f"{trigger_type}: " + " ".join(parts)
+
+
+def _unified_job_item(job_def: models.JobDefinition, scheduled_jobs: Dict[str, Any]) -> schemas.UnifiedJobItem:
+    scheduled_job = scheduled_jobs.get(job_def.id)
+    return schemas.UnifiedJobItem(
+        id=job_def.id,
+        type="job",
+        name=job_def.name or job_def.id,
+        description=job_def.description,
+        is_enabled=job_def.is_enabled,
+        schedule=_format_trigger(job_def.trigger_type, job_def.trigger_config or {}),
+        next_run_time=scheduled_job.next_run_time if scheduled_job is not None else None,
+        status=_job_status(job_def),
+    )
+
+
+def _unified_workflow_item(workflow: models.Workflow, scheduled_jobs: Dict[str, Any]) -> schemas.UnifiedJobItem:
+    # ワークフローの一時停止はスケジューラ上の状態で判断する。スケジュールのないワークフローは無効として扱う
+    scheduled_job = scheduled_jobs.get(f"workflow_{workflow.id}") if workflow.is_enabled else None
+    if scheduled_job is None:
+        status, next_run = "disabled", None
+    else:
+        next_run = scheduled_job.next_run_time
+        status = "paused" if next_run is None else "enabled"
+    return schemas.UnifiedJobItem(
+        id=str(workflow.id),
+        type="workflow",
+        name=workflow.name,
+        description=workflow.description,
+        is_enabled=workflow.is_enabled,
+        schedule=workflow.schedule or "Not Scheduled",
+        next_run_time=next_run,
+        status=status,
+    )
+
+
+def run_workflow_immediately(workflow_id: int) -> Dict[str, str]:
     """
     Schedules a one-off, immediate execution of a workflow.
     """
@@ -581,137 +553,112 @@ def get_available_tasks() -> List[schemas.AvailableTask]:
     logger.info("--- Starting task discovery ---")
     tasks: List[schemas.AvailableTask] = []
 
-    # Part 1: Discover Python tasks from the 'tasks' directory
     try:
-        tasks_dir = Path(__file__).parent.joinpath("tasks")
-        logger.info(f"Scanning for Python tasks in: {tasks_dir}")
-
-        found_files = list(tasks_dir.glob("*.py"))
-        logger.info(f"Found {len(found_files)} Python files to inspect: {[f.name for f in found_files]}")
-
-        for file_path in found_files:
-            if file_path.name.startswith("__"):
-                logger.info(f"Skipping file: {file_path.name}")
-                continue
-
-            module_name = f"modules.scheduler.tasks.{file_path.stem}"
-            logger.info(f"Inspecting module: {module_name}")
-            try:
-                module = importlib.import_module(module_name)
-                for name, func in inspect.getmembers(module, inspect.isfunction):
-                    if not hasattr(func, "_task_meta"):
-                        continue
-
-                    logger.info(f"Found potential task '{name}' in {module_name}")
-                    meta = func._task_meta
-                    if not meta.get("enabled", False):
-                        logger.warning(f"Task '{name}' is defined but not enabled. Skipping.")
-                        continue
-
-                    sig = inspect.signature(func)
-                    docstring = inspect.getdoc(func) or ""
-
-                    description = meta.get("description") or (docstring.strip().splitlines()[0] if docstring else "")
-                    display_name = meta.get("name") or name.replace("_", " ").title()
-
-                    parameters = []
-                    for param in sig.parameters.values():
-                        if param.name in ("self", "cls", "db", "db_session", "job_id", "workflow_run_id", "kwargs"):
-                            continue
-
-                        param_type = "Any"
-                        if param.annotation is not inspect.Parameter.empty:
-                            # Heuristic to differentiate between standard types (int, str) and
-                            # typing types (List, Literal)
-                            if hasattr(param.annotation, "__origin__"):  # Catches List, Dict, Literal, Union etc.
-                                param_type_str = str(param.annotation).replace("typing.", "")
-                                if "Union[" in param_type_str and "NoneType" in param_type_str:
-                                    main_type = param_type_str.replace("Union[", "").replace(", NoneType]", "")
-                                    param_type_str = f"Optional[{main_type}]"
-                                param_type = param_type_str
-                            else:  # Likely a primitive type
-                                param_type = param.annotation.__name__
-
-                        parameters.append(
-                            schemas.AvailableTaskParameter(
-                                name=param.name,
-                                type=param_type,
-                                required=param.default is inspect.Parameter.empty,
-                                label=param.name.replace("_", " ").title(),
-                            )
-                        )
-
-                    task_id = f"python:{module_name}:{name}"
-                    tasks.append(
-                        schemas.AvailableTask(
-                            id=task_id,
-                            name=display_name,
-                            task_type="python",
-                            module=module_name,
-                            function=name,
-                            description=description,
-                            parameters=parameters,
-                        )
-                    )
-                    logger.info(f"Successfully added task '{display_name}' with id '{task_id}'")
-
-            except Exception as e:
-                logger.error(f"Error inspecting module {module_name} for tasks: {e}", exc_info=True)
-        logger.info("--- Finished Python task discovery ---")
+        tasks.extend(_discover_python_tasks())
     except Exception as e:
         logger.critical(f"A critical error occurred during Python task discovery phase: {e}", exc_info=True)
 
-    # Part 2: Add built-in tasks based on UI configuration
     try:
-        logger.info("--- Discovering built-in tasks from config ---")
-        ui_config = config.task_ui_config
-
-        # Shell Task
-        logger.info("Processing Shell task from config...")
-        shell_config = ui_config.get("shell", {})
-        if shell_config.get("enabled", False):
-            shell_params = [schemas.AvailableTaskParameter(**param) for param in shell_config.get("parameters", [])]
-            tasks.append(
-                schemas.AvailableTask(
-                    id="shell",
-                    name="Shell Command",
-                    task_type="shell",
-                    description="Executes a shell command or script.",
-                    parameters=shell_params,
-                )
-            )
-            logger.info("Successfully added Shell task.")
-        else:
-            logger.warning("Shell task is disabled in config.")
-
-        # Email Task
-        logger.info("Processing Email task from config...")
-        email_config = ui_config.get("email", {})
-        if email_config.get("enabled", False):
-            email_params = [schemas.AvailableTaskParameter(**param) for param in email_config.get("parameters", [])]
-            tasks.append(
-                schemas.AvailableTask(
-                    id="email",
-                    name="Send Email",
-                    task_type="email",
-                    description="Sends an email notification.",
-                    parameters=email_params,
-                )
-            )
-            logger.info("Successfully added Email task.")
-        else:
-            logger.warning("Email task is disabled in config.")
-        logger.info("--- Finished built-in task discovery ---")
+        tasks.extend(_builtin_tasks())
     except Exception as e:
         logger.critical(f"A critical error occurred during built-in task discovery phase: {e}", exc_info=True)
 
     logger.info(f"--- Task discovery finished. Total tasks found: {len(tasks)} ---")
+    return sorted(tasks, key=lambda t: t.name)
 
-    try:
-        sorted_tasks = sorted(tasks, key=lambda t: t.name)
-        logger.info(f"Final task list: {[t.name for t in sorted_tasks]}")
-        return sorted_tasks
-    except Exception as e:
-        logger.critical(f"A critical error occurred during final task sorting: {e}", exc_info=True)
-        # Return unsorted if sorting fails, to still provide tasks to the user
-        return tasks
+
+# タスク関数の引数のうち、画面の入力欄に出さないもの
+_HIDDEN_TASK_PARAMETERS = ("self", "cls", "db", "db_session", "job_id", "workflow_run_id", "kwargs")
+
+# 画面に表示する組み込みタスク。表示する入力欄は config.yaml の task_ui_config で決める
+_BUILTIN_TASKS = (
+    ("shell", "Shell Command", "Executes a shell command or script."),
+    ("email", "Send Email", "Sends an email notification."),
+)
+
+
+def _discover_python_tasks() -> List[schemas.AvailableTask]:
+    """tasks ディレクトリから、@task を付けた Python 関数を探す。"""
+    tasks_dir = Path(__file__).parent.joinpath("tasks")
+    logger.info(f"Scanning for Python tasks in: {tasks_dir}")
+
+    tasks: List[schemas.AvailableTask] = []
+    for file_path in tasks_dir.glob("*.py"):
+        if file_path.name.startswith("__"):
+            continue
+        module_name = f"modules.scheduler.tasks.{file_path.stem}"
+        try:
+            module = importlib.import_module(module_name)
+            for name, func in inspect.getmembers(module, inspect.isfunction):
+                task = _describe_python_task(module_name, name, func)
+                if task is not None:
+                    tasks.append(task)
+        except Exception as e:
+            logger.error(f"Error inspecting module {module_name} for tasks: {e}", exc_info=True)
+    return tasks
+
+
+def _describe_python_task(module_name: str, name: str, func: Any) -> Optional[schemas.AvailableTask]:
+    """@task を付けた有効な関数なら、画面に出すタスクの情報を返す。それ以外は None を返す。"""
+    meta = getattr(func, "_task_meta", None)
+    if meta is None:
+        return None
+    if not meta.get("enabled", False):
+        logger.warning(f"Task '{name}' is defined but not enabled. Skipping.")
+        return None
+
+    docstring = inspect.getdoc(func) or ""
+    parameters = [
+        schemas.AvailableTaskParameter(
+            name=param.name,
+            type=_parameter_type(param.annotation),
+            required=param.default is inspect.Parameter.empty,
+            label=param.name.replace("_", " ").title(),
+        )
+        for param in inspect.signature(func).parameters.values()
+        if param.name not in _HIDDEN_TASK_PARAMETERS
+    ]
+    return schemas.AvailableTask(
+        id=f"python:{module_name}:{name}",
+        name=meta.get("name") or name.replace("_", " ").title(),
+        task_type="python",
+        module=module_name,
+        function=name,
+        description=meta.get("description") or (docstring.strip().splitlines()[0] if docstring else ""),
+        parameters=parameters,
+    )
+
+
+def _parameter_type(annotation: Any) -> str:
+    """引数の型注釈を、画面で入力欄を決めるための文字列にする。"""
+    if annotation is inspect.Parameter.empty:
+        return "Any"
+    # List、Dict、Literal、Union などの typing の型は __origin__ を持つ
+    if hasattr(annotation, "__origin__"):
+        type_str = str(annotation).replace("typing.", "")
+        if "Union[" in type_str and "NoneType" in type_str:
+            main_type = type_str.replace("Union[", "").replace(", NoneType]", "")
+            type_str = f"Optional[{main_type}]"
+        return type_str
+    return str(annotation.__name__)
+
+
+def _builtin_tasks() -> List[schemas.AvailableTask]:
+    """config.yaml の task_ui_config で有効にした組み込みタスク（shell、email）を返す。"""
+    ui_config = config.task_ui_config
+    tasks: List[schemas.AvailableTask] = []
+    for task_type, display_name, description in _BUILTIN_TASKS:
+        task_config = ui_config.get(task_type, {})
+        if not task_config.get("enabled", False):
+            logger.warning(f"{display_name} task is disabled in config.")
+            continue
+        tasks.append(
+            schemas.AvailableTask(
+                id=task_type,
+                name=display_name,
+                task_type=task_type,
+                description=description,
+                parameters=[schemas.AvailableTaskParameter(**param) for param in task_config.get("parameters", [])],
+            )
+        )
+    return tasks

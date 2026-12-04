@@ -65,6 +65,13 @@ scheduler:
     delay_seconds: 30
 
 # --------------------------------------------------------------------------- #
+# Logging Settings
+# --------------------------------------------------------------------------- #
+logging:
+  # Path of the application log file. Relative paths are resolved from the project root.
+  file_path: "log/app.log"
+
+# --------------------------------------------------------------------------- #
 # Email Settings
 # --------------------------------------------------------------------------- #
 # Configuration for sending emails.
