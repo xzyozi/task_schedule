@@ -7,8 +7,8 @@ As described in the design documentation, this system is built to be a stateful,
 ## Features
 
 *   **Resilient & Persistent**: Powered by `APScheduler` with a `SQLAlchemyJobStore` backend (SQLite, PostgreSQL), ensuring jobs and schedules persist across application restarts and crashes.
-*   **Dynamic Configuration**: Define and manage jobs through a human-readable `jobs.yaml` file. No code changes or redeployments are needed for schedule adjustments.
-*   **Hot-Reloading**: The scheduler automatically detects changes to `jobs.yaml` and applies them without requiring a service restart, enabling zero-downtime configuration updates.
+*   **System Jobs (`jobs.yaml`)**: Define jobs that must always run in a human-readable `jobs.yaml` file. They are applied to the database at startup (added, updated, and removed to match the file) and shown in the GUI as system jobs, which can only be paused and resumed. Restart the server to apply changes to `jobs.yaml`. Jobs created from the GUI or API are stored in the database.
+*   **Per-Job Updates**: Creating, editing, pausing, or deleting a job affects only that job. The next run times and paused state of all other jobs are kept, including across restarts.
 *   **Web-based GUI**: A comprehensive web interface for managing and monitoring the scheduler, including:
     *   A dashboard with system status and a job timeline.
     *   A job management view to list, filter, create, pause, resume, and manually trigger jobs.
@@ -58,14 +58,15 @@ By default, this will start the FastAPI server on `http://localhost:8000`. The w
 
 ### Defining Jobs in `jobs.yaml`
 
-Jobs are defined as a list of job objects in the `jobs.yaml` file in the project root.
+Jobs are defined as a list of job objects in the `jobs.yaml` file in the project root. They are applied to the database when the server starts, as system jobs. `job_type` (`python`, `shell`, or `email`) is required. If `trigger.timezone` is omitted, the default timezone decided at startup is used. See `docs/features/TSK-FT-002_カスタムジョブ登録機能.md`, chapter 3, for all fields.
 
 **Example: Python Function Job**
 This job runs a Python function every 5 minutes.
 
 ```yaml
 - id: 'api_health_check'
-  func: 'modules.scheduler.tasks.monitoring.check_api_status'
+  job_type: 'python'
+  func: 'modules.scheduler.tasks.monitoring:check_api_status'
   description: 'Checks the health of the main API endpoint every 5 minutes.'
   is_enabled: true
   trigger:
@@ -73,23 +74,22 @@ This job runs a Python function every 5 minutes.
     minutes: 5
   kwargs:
     api_endpoint: 'http://127.0.0.1:8000/'
-  replace_existing: true
 ```
 
-**Example: External Script Job**
-This job runs a shell script on a cron schedule.
+**Example: Shell Command Job**
+This job runs a command on a cron schedule. `cwd` is a relative path inside the scheduler's work directory.
 
 ```yaml
 - id: 'daily_backup'
-  func: '/path/to/your/backup_script.sh'
-  description: 'Runs the daily backup shell script.'
+  job_type: 'shell'
+  command: 'backup.bat'
+  cwd: 'backup'
+  description: 'Runs the daily backup script.'
   is_enabled: true
   trigger:
     type: 'cron'
-    day_of_week: 'mon-sun'
     hour: '2'
     minute: '30'
-  replace_existing: true
 ```
 
 ### Using the Web Interface

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db
 from modules.scheduler import loader, models, schemas, service
+from modules.scheduler.exceptions import WorkflowNameConflictError
 from util import logger_util
 
 logger = logger_util.get_logger(__name__)
@@ -47,7 +48,10 @@ def update_workflow(
     db_workflow = service.workflow_service.get(db, id=workflow_id)
     if db_workflow is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
-    db_workflow = service.workflow_service.update_with_steps(db, db_obj=db_workflow, obj_in=workflow_in)
+    try:
+        db_workflow = service.workflow_service.update_with_steps(db, db_obj=db_workflow, obj_in=workflow_in)
+    except WorkflowNameConflictError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     loader.schedule_workflow(db_workflow)
     return db_workflow
 
@@ -116,12 +120,7 @@ def get_workflow_run_logs(run_id: int, db: Session = Depends(get_db)) -> List[mo
     """
     Retrieves all execution logs for a specific workflow run.
     """
-    logs = (
-        db.query(models.ProcessExecutionLog)
-        .filter(models.ProcessExecutionLog.workflow_run_id == run_id)
-        .order_by(models.ProcessExecutionLog.start_time)
-        .all()
-    )
+    logs = service.get_workflow_run_logs(db, run_id=run_id)
     if not logs:
         raise HTTPException(status_code=404, detail="Logs for this workflow run not found")
     return logs

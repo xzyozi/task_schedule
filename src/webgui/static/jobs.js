@@ -337,6 +337,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                 jobsListBody.innerHTML = '';
                 if (jobs.length === 0) {
                     jobsListBody.innerHTML = `<tr><td colspan="7" class="text-center">登録済みのジョブはありません。</td></tr>`;
+                    updateBulkActions();
                     return;
                 }
                 jobs.forEach(job => {
@@ -360,6 +361,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                     `;
                     jobsListBody.appendChild(row);
                 });
+                updateBulkActions();
             })
             .catch(error => {
                 console.error('Error fetching jobs:', error);
@@ -499,6 +501,72 @@ document.addEventListener('DOMContentLoaded', async function () {
                     })
                     .catch(error => alert(`エラー: ${error.message}`));
             }
+        }
+    });
+
+    // --- Bulk Actions ---
+
+    function getSelectedJobIds() {
+        return Array.from(document.querySelectorAll('.job-checkbox:checked')).map(checkbox => checkbox.dataset.jobId);
+    }
+
+    // 1 件以上選んだときだけ一括操作のボタンを表示し、全選択のチェックボックスを行の選択と合わせる
+    function updateBulkActions() {
+        const total = document.querySelectorAll('.job-checkbox').length;
+        const selected = getSelectedJobIds().length;
+        bulkActionsGroup.style.display = selected > 0 ? '' : 'none';
+        selectAllCheckbox.checked = total > 0 && selected === total;
+        selectAllCheckbox.indeterminate = selected > 0 && selected < total;
+    }
+
+    function runBulkAction(path, jobIds) {
+        return fetch(`${getApiBaseUrl()}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ job_ids: jobIds }),
+        })
+            .then(response => response.ok ? response.json() : response.json().then(err => Promise.reject(err)))
+            .then(data => {
+                const failed = data.failed ? Object.keys(data.failed) : [];
+                if (failed.length > 0) {
+                    alert(`一部のジョブで失敗しました: ${failed.join(', ')}`);
+                } else {
+                    showToast(data.message);
+                }
+                fetchAndDisplayJobs();
+            })
+            .catch(error => {
+                const detail = error.detail ? JSON.stringify(error.detail) : error.message;
+                alert(`一括操作に失敗しました:\n${detail}`);
+            });
+    }
+
+    selectAllCheckbox.addEventListener('change', () => {
+        document.querySelectorAll('.job-checkbox').forEach(checkbox => {
+            checkbox.checked = selectAllCheckbox.checked;
+        });
+        updateBulkActions();
+    });
+
+    jobsListBody.addEventListener('change', event => {
+        if (event.target.classList.contains('job-checkbox')) {
+            updateBulkActions();
+        }
+    });
+
+    bulkPauseBtn.addEventListener('click', () => {
+        runBulkAction('/api/scheduler/jobs/bulk/pause', getSelectedJobIds());
+    });
+
+    bulkResumeBtn.addEventListener('click', () => {
+        runBulkAction('/api/scheduler/jobs/bulk/resume', getSelectedJobIds());
+    });
+
+    bulkDeleteBtn.addEventListener('click', () => {
+        const jobIds = getSelectedJobIds();
+        const message = `選択した ${jobIds.length} 件のジョブを削除してもよろしいですか？\nこの操作は元に戻せません。\n（jobs.yaml で定義したシステムジョブは削除されません）`;
+        if (confirm(message)) {
+            runBulkAction('/api/jobs/bulk/delete', jobIds);
         }
     });
 

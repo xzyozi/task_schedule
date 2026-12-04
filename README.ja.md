@@ -7,8 +7,8 @@
 ## 主な特徴
 
 *   **回復力と永続性**: `APScheduler`と`SQLAlchemyJobStore`（SQLite, PostgreSQL対応）をバックエンドに採用。アプリケーションの再起動やクラッシュ後もジョブとスケジュールが維持されます。
-*   **動的なジョブ定義**: 人間が読み書きしやすい`jobs.yaml`ファイルでジョブを管理。スケジュールの変更にコード修正や再デプロイは不要です。
-*   **ホットリロード**: `jobs.yaml`への変更をリアルタイムに検知し、サービスを停止することなく自動的にスケジューラへ反映させます（ゼロダウンタイムでの設定更新）。
+*   **システムジョブ（`jobs.yaml`）**: 常に動かしたいジョブを、人間が読み書きしやすい`jobs.yaml`ファイルで定義します。起動時にデータベースへ反映され（ファイルに合わせて追加・更新・削除）、GUIではシステムジョブとして表示されます。システムジョブは、一時停止と再開だけができます。`jobs.yaml`の変更を反映するには、サーバーを再起動します。GUIやAPIから作成したジョブは、データベースに保存されます。
+*   **ジョブ単位の更新**: ジョブの作成・編集・一時停止・削除は、そのジョブだけに影響します。ほかのジョブの次回実行時刻と一時停止の状態は、再起動をまたいでも保たれます。
 *   **Web GUI**: スケジューラを視覚的に管理・監視するためのWebインターフェースを搭載。
     *   システムの状態とジョブのタイムラインを表示するダッシュボード
     *   ジョブの一覧、フィルタリング、新規作成、一時停止、手動実行などの管理機能
@@ -58,7 +58,7 @@ task-scheduler
 
 ### `jobs.yaml`でのジョブ定義
 
-ジョブはプロジェクトルートの`jobs.yaml`ファイルにリスト形式で定義します。
+ジョブはプロジェクトルートの`jobs.yaml`ファイルにリスト形式で定義します。サーバーの起動時に、システムジョブとしてデータベースへ反映されます。`job_type`（`python`、`shell`、`email`のいずれか）は必須です。`trigger.timezone`を省略すると、起動時に決めた既定のタイムゾーンで解釈されます。項目の一覧は、`docs/features/TSK-FT-002_カスタムジョブ登録機能.md`の3章を参照してください。
 
 **記述例1: Python関数ジョブ**
 
@@ -66,7 +66,8 @@ task-scheduler
 
 ```yaml
 - id: 'api_health_check'
-  func: 'modules.scheduler.tasks.monitoring.check_api_status'
+  job_type: 'python'
+  func: 'modules.scheduler.tasks.monitoring:check_api_status'
   description: '5分ごとにAPIのヘルスチェックを実行します。'
   is_enabled: true
   trigger:
@@ -74,24 +75,23 @@ task-scheduler
     minutes: 5
   kwargs:
     api_endpoint: 'http://127.0.0.1:8000/'
-  replace_existing: true
 ```
 
-**記述例2: 外部スクリプトジョブ**
+**記述例2: シェルコマンドジョブ**
 
-cronスケジュールでシェルスクリプトを実行するジョブです。
+cronスケジュールでコマンドを実行するジョブです。`cwd`は、スケジューラの作業ディレクトリ内の相対パスです。
 
 ```yaml
 - id: 'daily_backup'
-  func: '/path/to/your/backup_script.sh'
-  description: '日次バックアップのシェルスクリプトを実行します。'
+  job_type: 'shell'
+  command: 'backup.bat'
+  cwd: 'backup'
+  description: '日次バックアップのスクリプトを実行します。'
   is_enabled: true
   trigger:
     type: 'cron'
-    day_of_week: 'mon-sun'
     hour: '2'
     minute: '30'
-  replace_existing: true
 ```
 
 ### Webインターフェースの利用
