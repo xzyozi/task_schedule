@@ -79,7 +79,6 @@ ignore = []
 "src/main.py" = ["E402"]
 "src/webgui/router.py" = ["E402"]
 "tool/add_jobs.py" = ["E402"]
-"tool/db_migration_add_capture_source.py" = ["E402"]
 
 [tool.ruff.lint.isort]
 # 自分のプロジェクトのパッケージ名を指定（自動ソート時にローカルパッケージとして認識させるため）
@@ -126,7 +125,6 @@ module = [
     "test_webgui_router",
     "test_workflow_execution",
     "test_workflow_step_configurations",
-    "call",
 ]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false

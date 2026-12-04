@@ -2,6 +2,6 @@ import logging
 from typing import Any
 
 
-# @task(name="Send Daily Report", description="Generates and sends a daily report.")
+# @task は付けない。@task は位置引数を渡さないため、jobs.yaml から args で宛先を渡す使い方と両立しない。
 def send_daily_report(email: str, **kwargs: Any) -> None:
     logging.info(f"Sending daily report to {email}.")

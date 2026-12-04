@@ -63,6 +63,7 @@ def setup_logging(
         else logging.Formatter(log_format, datefmt=date_format)
     )
     stream_handler.setFormatter(formatter)
+    stream_handler.setLevel(console_level)
 
     root_logger.addHandler(stream_handler)
 
