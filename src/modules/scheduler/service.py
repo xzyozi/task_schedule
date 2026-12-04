@@ -14,6 +14,7 @@ from util import logger_util
 from util.config_util import config
 
 from . import job_sync, models, scheduler_instance, schemas
+from .exceptions import WorkflowNameConflictError
 
 logger = logger_util.get_logger(__name__)
 
@@ -55,9 +56,7 @@ class WorkflowCRUD(CRUDBase[models.Workflow, schemas.WorkflowCreate, schemas.Wor
         if obj_in.name != db_obj.name:
             existing = self.get_by_name(db, name=obj_in.name)
             if existing and existing.id != db_obj.id:
-                from fastapi import HTTPException
-
-                raise HTTPException(status_code=409, detail=f"Workflow with name '{obj_in.name}' already exists.")
+                raise WorkflowNameConflictError(obj_in.name)
             db_obj.name = obj_in.name
 
         update_data = obj_in.model_dump(exclude={"steps", "name"})
@@ -331,6 +330,16 @@ def get_execution_logs(db: Session, skip: int = 0, limit: int = 100) -> List[mod
         .order_by(models.ProcessExecutionLog.start_time.desc())
         .offset(skip)
         .limit(limit)
+        .all()
+    )
+
+
+def get_workflow_run_logs(db: Session, run_id: int) -> List[models.ProcessExecutionLog]:
+    """Returns the execution logs of one workflow run, oldest first."""
+    return (
+        db.query(models.ProcessExecutionLog)
+        .filter(models.ProcessExecutionLog.workflow_run_id == run_id)
+        .order_by(models.ProcessExecutionLog.start_time)
         .all()
     )
 
