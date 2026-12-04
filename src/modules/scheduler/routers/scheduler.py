@@ -40,6 +40,37 @@ def _normalize_until(until: Optional[datetime]) -> Optional[datetime]:
     return until_utc
 
 
+# 注意: 一括操作の /bulk/ の経路は、{job_id} を含む経路より前に登録する。
+# FastAPI は登録された順に照合するため、後ろに置くと /scheduler/jobs/bulk/pause が
+# job_id が "bulk" の 1 件の操作として扱われ、404 になる。
+@router.post("/scheduler/jobs/bulk/pause", tags=["Scheduler Control"])
+def pause_bulk_scheduled_jobs(payload: schemas.BulkJobUpdate, db: Session = Depends(get_db)) -> Dict[str, Any]:
+    if not payload.job_ids:
+        raise HTTPException(status_code=400, detail="No job IDs provided")
+    try:
+        result = service.pause_bulk_scheduled_jobs(db, payload.job_ids)
+        if result["failed"]:
+            return {"message": "Partial success", "paused": result["paused"], "failed": result["failed"]}
+        return {"message": "All selected jobs paused successfully."}
+    except Exception as e:
+        logger.error(f"Error during bulk pause of jobs: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to pause jobs")
+
+
+@router.post("/scheduler/jobs/bulk/resume", tags=["Scheduler Control"])
+def resume_bulk_scheduled_jobs(payload: schemas.BulkJobUpdate, db: Session = Depends(get_db)) -> Dict[str, Any]:
+    if not payload.job_ids:
+        raise HTTPException(status_code=400, detail="No job IDs provided")
+    try:
+        result = service.resume_bulk_scheduled_jobs(db, payload.job_ids)
+        if result["failed"]:
+            return {"message": "Partial success", "resumed": result["resumed"], "failed": result["failed"]}
+        return {"message": "All selected jobs resumed successfully."}
+    except Exception as e:
+        logger.error(f"Error during bulk resume of jobs: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to resume jobs")
+
+
 @router.post("/scheduler/jobs/{job_id}/pause", tags=["Scheduler Control"])
 def pause_scheduled_job(
     job_id: str,
@@ -79,31 +110,3 @@ def run_scheduled_job_immediately(job_id: str, db: Session = Depends(get_db)) ->
         return {"message": f"Job '{job_id}' scheduled for immediate execution."}
     except JobLookupError:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
-
-
-@router.post("/scheduler/jobs/bulk/pause", tags=["Scheduler Control"])
-def pause_bulk_scheduled_jobs(payload: schemas.BulkJobUpdate, db: Session = Depends(get_db)) -> Dict[str, Any]:
-    if not payload.job_ids:
-        raise HTTPException(status_code=400, detail="No job IDs provided")
-    try:
-        result = service.pause_bulk_scheduled_jobs(db, payload.job_ids)
-        if result["failed"]:
-            return {"message": "Partial success", "paused": result["paused"], "failed": result["failed"]}
-        return {"message": "All selected jobs paused successfully."}
-    except Exception as e:
-        logger.error(f"Error during bulk pause of jobs: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to pause jobs")
-
-
-@router.post("/scheduler/jobs/bulk/resume", tags=["Scheduler Control"])
-def resume_bulk_scheduled_jobs(payload: schemas.BulkJobUpdate, db: Session = Depends(get_db)) -> Dict[str, Any]:
-    if not payload.job_ids:
-        raise HTTPException(status_code=400, detail="No job IDs provided")
-    try:
-        result = service.resume_bulk_scheduled_jobs(db, payload.job_ids)
-        if result["failed"]:
-            return {"message": "Partial success", "resumed": result["resumed"], "failed": result["failed"]}
-        return {"message": "All selected jobs resumed successfully."}
-    except Exception as e:
-        logger.error(f"Error during bulk resume of jobs: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to resume jobs")

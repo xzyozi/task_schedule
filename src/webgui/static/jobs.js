@@ -361,7 +361,8 @@ document.addEventListener('DOMContentLoaded', async function () {
                     `;
                     jobsListBody.appendChild(row);
                 });
-                updateBulkActions();
+                // 再描画のあとも、検索欄の絞り込みを保つ
+                applyJobFilter();
             })
             .catch(error => {
                 console.error('Error fetching jobs:', error);
@@ -506,18 +507,38 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     // --- Bulk Actions ---
 
+    // 検索で隠れている行は、一括操作の対象にしない（見えない行を誤って削除しないため）
+    function getVisibleCheckboxes() {
+        return Array.from(document.querySelectorAll('.job-checkbox')).filter(
+            checkbox => checkbox.closest('tr').style.display !== 'none'
+        );
+    }
+
     function getSelectedJobIds() {
-        return Array.from(document.querySelectorAll('.job-checkbox:checked')).map(checkbox => checkbox.dataset.jobId);
+        return getVisibleCheckboxes().filter(checkbox => checkbox.checked).map(checkbox => checkbox.dataset.jobId);
     }
 
     // 1 件以上選んだときだけ一括操作のボタンを表示し、全選択のチェックボックスを行の選択と合わせる
     function updateBulkActions() {
-        const total = document.querySelectorAll('.job-checkbox').length;
+        const total = getVisibleCheckboxes().length;
         const selected = getSelectedJobIds().length;
         bulkActionsGroup.style.display = selected > 0 ? '' : 'none';
         selectAllCheckbox.checked = total > 0 && selected === total;
         selectAllCheckbox.indeterminate = selected > 0 && selected < total;
     }
+
+    // --- Search ---
+
+    // 検索欄の文字を含む行だけを表示する（ジョブ名、ジョブID、実行関数の表示が対象）
+    function applyJobFilter() {
+        const query = searchInput.value.trim().toLowerCase();
+        jobsListBody.querySelectorAll('tr').forEach(row => {
+            row.style.display = !query || row.textContent.toLowerCase().includes(query) ? '' : 'none';
+        });
+        updateBulkActions();
+    }
+
+    searchInput.addEventListener('input', applyJobFilter);
 
     function runBulkAction(path, jobIds) {
         return fetch(`${getApiBaseUrl()}${path}`, {
@@ -542,7 +563,7 @@ document.addEventListener('DOMContentLoaded', async function () {
     }
 
     selectAllCheckbox.addEventListener('change', () => {
-        document.querySelectorAll('.job-checkbox').forEach(checkbox => {
+        getVisibleCheckboxes().forEach(checkbox => {
             checkbox.checked = selectAllCheckbox.checked;
         });
         updateBulkActions();

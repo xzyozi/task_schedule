@@ -7,9 +7,19 @@ on:
     branches: [ main, develop ]
   workflow_dispatch:
 
+# ワークフローに必要な権限は、リポジトリの読み取りだけ。
+permissions:
+  contents: read
+
+# 同じブランチ・PR への連続 push では、古い実行を取り消す。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

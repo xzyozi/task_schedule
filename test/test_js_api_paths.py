@@ -34,6 +34,18 @@ def test_jobs_js_wires_bulk_actions() -> None:
         assert re.search(rf"\b{element}\.addEventListener\(", text), element
 
 
+def test_jobs_js_wires_the_search_input() -> None:
+    """検索欄に入力の処理がある。要素を取得しただけで使わない状態を防ぐ。"""
+    assert re.search(r"\bsearchInput\.addEventListener\(\s*'input'", _read("jobs.js"))
+
+
+def test_bulk_actions_only_target_visible_rows() -> None:
+    """検索で隠れた行を、一括操作や全選択の対象にしない。見えない行を誤って削除しないため。"""
+    text = _read("jobs.js")
+    assert "function getVisibleCheckboxes()" in text
+    assert "getVisibleCheckboxes().filter(checkbox => checkbox.checked)" in text
+
+
 def test_bulk_api_paths_used_by_jobs_js_exist(client: Any) -> None:
     """jobs.js が呼ぶ一括操作のパスが、API に存在する。"""
     text = _read("jobs.js")

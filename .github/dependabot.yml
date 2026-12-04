@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # GitHub Actions の更新を週次で PR にする。
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # 公開直後のバージョンを避ける（サプライチェーン対策）。
+    cooldown:
+      default-days: 3
+    commit-message:
+      # 末尾の空白で、プレフィックスの後ろにコロンが付くのを防ぐ。コミットメッセージの規約は「[種別] 概要」
+      prefix: "[other] "
+
+  # Python の依存（pyproject.toml と uv.lock）の更新を週次で PR にする。
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "[other] "
