@@ -23,7 +23,7 @@ def schedule_workflow(workflow: models.Workflow) -> None:
             f"Workflow '{workflow.name}' is disabled or has no schedule. Removing from scheduler if present."
         )
         try:
-            scheduler_instance.scheduler.remove_job(job_id)
+            scheduler_instance.get_scheduler().remove_job(job_id)
         except JobLookupError:
             pass
         return
@@ -39,7 +39,7 @@ def schedule_workflow(workflow: models.Workflow) -> None:
 
         minute, hour, day, month, day_of_week = cron_parts
 
-        scheduler_instance.scheduler.add_job(
+        scheduler_instance.get_scheduler().add_job(
             "modules.scheduler.job_executors:run_workflow",
             trigger="cron",
             args=[workflow.id],
@@ -74,7 +74,7 @@ def remove_workflow_job(workflow_id: int) -> None:
     """Removes a workflow job from the scheduler."""
     job_id = f"workflow_{workflow_id}"
     try:
-        scheduler_instance.scheduler.remove_job(job_id)
+        scheduler_instance.get_scheduler().remove_job(job_id)
         logger.info(f"Removed scheduled job for workflow {workflow_id}.")
     except JobLookupError:
         pass  # It's fine if it doesn't exist

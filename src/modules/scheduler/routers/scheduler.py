@@ -103,10 +103,10 @@ def run_scheduled_job_immediately(job_id: str, db: Session = Depends(get_db)) ->
     job_def = job_definition_service.get(db, id=job_id)
     if job_def is not None:
         # 一時停止や次回実行時刻を変えないよう、1回限りの別のジョブとして実行する
-        job_sync.run_now(scheduler_instance.scheduler, job_def)
+        job_sync.run_now(scheduler_instance.get_scheduler(), job_def)
         return {"message": f"Job '{job_id}' scheduled for immediate execution."}
     try:
-        scheduler_instance.scheduler.modify_job(job_id, next_run_time=time_util.get_current_utc_time())
+        scheduler_instance.get_scheduler().modify_job(job_id, next_run_time=time_util.get_current_utc_time())
         return {"message": f"Job '{job_id}' scheduled for immediate execution."}
     except JobLookupError:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")

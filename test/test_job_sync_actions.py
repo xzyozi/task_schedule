@@ -17,7 +17,7 @@ def scheduler(monkeypatch: pytest.MonkeyPatch) -> Generator[BackgroundScheduler,
     """ジョブを実際には実行しない、テスト専用のスケジューラ。アプリのスケジューラの代わりに使う。"""
     sched = BackgroundScheduler(jobstores={"default": MemoryJobStore()}, timezone="UTC")
     sched.start(paused=True)
-    monkeypatch.setattr(scheduler_instance, "scheduler", sched)
+    monkeypatch.setattr(scheduler_instance, "_scheduler", sched)
     yield sched
     sched.shutdown(wait=False)
 

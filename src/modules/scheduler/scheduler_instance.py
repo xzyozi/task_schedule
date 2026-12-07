@@ -1,4 +1,5 @@
 import atexit
+import threading
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -12,19 +13,35 @@ from util.config_util import config
 
 logger = logger_util.get_logger(__name__)
 
-jobstores = {"default": SQLAlchemyJobStore(url=settings.DATABASE_URL)}
-
-# ジョブはサブプロセスで実行するため、スレッドプールだけを使う
-executors = {
-    "default": ThreadPoolExecutor(20),
-}
-
 # 同一ジョブの重複実行を既定で防ぎ、停止中に過ぎた予定は1回にまとめる（TSK-ADR-001 2.5、2.6 節）
-job_defaults = {"coalesce": True, "max_instances": 1}
+JOB_DEFAULTS = {"coalesce": True, "max_instances": 1}
 
-scheduler = BackgroundScheduler(jobstores=jobstores, executors=executors, job_defaults=job_defaults, timezone="UTC")
+# スケジューラは import 時には作らず、最初に使うときに作る（get_scheduler）。
+# import しただけでデータベースの接続先（設定）が決まってしまうのを避ける。
+_scheduler: Optional[BackgroundScheduler] = None
+_scheduler_lock = threading.Lock()
 
 _default_timezone: Optional[str] = None
+
+
+def create_scheduler() -> BackgroundScheduler:
+    """新しいスケジューラを作る。ジョブストアの接続先は、呼び出した時点の設定から決める。"""
+    return BackgroundScheduler(
+        jobstores={"default": SQLAlchemyJobStore(url=settings.DATABASE_URL)},
+        # ジョブはサブプロセスで実行するため、スレッドプールだけを使う
+        executors={"default": ThreadPoolExecutor(20)},
+        job_defaults=JOB_DEFAULTS,
+        timezone="UTC",
+    )
+
+
+def get_scheduler() -> BackgroundScheduler:
+    """アプリで共有するスケジューラを返す。最初に呼ばれたときに作る。"""
+    global _scheduler
+    with _scheduler_lock:
+        if _scheduler is None:
+            _scheduler = create_scheduler()
+        return _scheduler
 
 
 def _is_valid_timezone(name: str) -> bool:
@@ -80,6 +97,7 @@ def get_default_timezone() -> str:
 
 
 def start_scheduler() -> None:
+    scheduler = get_scheduler()
     if not scheduler.running:
         logger.info("Starting scheduler...")
         scheduler.start()
@@ -87,8 +105,11 @@ def start_scheduler() -> None:
 
 
 def shutdown_scheduler() -> None:
+    # 一度も作られていなければ、停止するものがない（終了時に、わざわざ作らない）
+    if _scheduler is None:
+        return
     try:
-        if scheduler.running:
-            scheduler.shutdown(wait=False)
+        if _scheduler.running:
+            _scheduler.shutdown(wait=False)
     except Exception:
         pass

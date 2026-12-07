@@ -205,7 +205,7 @@ def auto_resume_job(job_id: str) -> None:
         job_def = db.get(models.JobDefinition, job_id)
         if job_def is None or not job_def.is_paused:
             return
-        set_paused(scheduler_instance.scheduler, db, job_def, paused=False)
+        set_paused(scheduler_instance.get_scheduler(), db, job_def, paused=False)
         logger.info(f"Job '{job_id}' was resumed automatically.")
 
 
@@ -257,4 +257,4 @@ def reconcile_jobs(scheduler: BaseScheduler, db: Session) -> None:
 def reconcile_jobs_from_db() -> None:
     """起動時の全件照合を、新しい DB セッションで行う。"""
     with database.session_scope() as db:
-        reconcile_jobs(scheduler_instance.scheduler, db)
+        reconcile_jobs(scheduler_instance.get_scheduler(), db)
