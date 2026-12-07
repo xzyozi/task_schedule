@@ -33,7 +33,7 @@ def test_bulk_delete_removes_jobs_from_scheduler(client):
     response = client.post("/api/jobs", json=payload)
     assert response.status_code == 201
 
-    scheduler = scheduler_instance.scheduler
+    scheduler = scheduler_instance.get_scheduler()
     # テストの DB はインメモリに差し替えているため、スケジューラへの登録は直接行う
     scheduler.add_job(
         "modules.scheduler.job_executors:execute_shell_job",
@@ -64,7 +64,7 @@ def test_bulk_delete_does_not_touch_unknown_scheduler_jobs(client):
     from modules.scheduler import scheduler_instance
 
     job_id = f"test_unknown_{uuid.uuid4().hex[:8]}"
-    scheduler = scheduler_instance.scheduler
+    scheduler = scheduler_instance.get_scheduler()
     scheduler.add_job(
         "modules.scheduler.job_executors:execute_shell_job",
         trigger="interval",
@@ -110,7 +110,7 @@ def _create_user_job(client, job_id, **trigger):
 def _cleanup_scheduler(job_id):
     from modules.scheduler import job_sync, scheduler_instance
 
-    job_sync.remove_job(scheduler_instance.scheduler, job_id)
+    job_sync.remove_job(scheduler_instance.get_scheduler(), job_id)
 
 
 def test_system_job_cannot_be_edited_or_deleted(client, db_session):
@@ -198,7 +198,7 @@ def test_pause_is_recorded_and_kept_after_editing_another_job(client):
         assert client.put(f"/api/jobs/{other_id}", json={"description": "edited"}).status_code == 200
 
         assert client.get(f"/api/jobs/{paused_id}").json()["is_paused"] is True
-        assert scheduler_instance.scheduler.get_job(paused_id).next_run_time is None
+        assert scheduler_instance.get_scheduler().get_job(paused_id).next_run_time is None
     finally:
         _cleanup_scheduler(paused_id)
         _cleanup_scheduler(other_id)
@@ -221,7 +221,7 @@ def test_pause_until_schedules_auto_resume(client):
         detail = client.get(f"/api/jobs/{job_id}").json()
         assert detail["is_paused"] is True
         assert detail["paused_until"] is not None
-        assert scheduler_instance.scheduler.get_job(job_sync.resume_job_id(job_id)) is not None
+        assert scheduler_instance.get_scheduler().get_job(job_sync.resume_job_id(job_id)) is not None
     finally:
         _cleanup_scheduler(job_id)
 

@@ -46,7 +46,7 @@ def _cleanup_jobs(page: Any, base: str, job_ids: List[str]) -> None:
     for job_id in job_ids:
         page.request.delete(f"{base}/api/jobs/{job_id}")
         # API で削除できないジョブ（システムジョブ）や、途中で失敗したジョブも、スケジューラから外す
-        job_sync.remove_job(scheduler_instance.scheduler, job_id)
+        job_sync.remove_job(scheduler_instance.get_scheduler(), job_id)
 
 
 @pytest.mark.playwright

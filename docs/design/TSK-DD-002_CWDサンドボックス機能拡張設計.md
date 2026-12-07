@@ -72,7 +72,7 @@
 ## 5. アーキテクチャに関する補足
 
 *   **永続化 (Persistence)**: ジョブ定義（`cwd`や`env`を含む）は、SQLiteデータベースに永続化されます。
-*   **スケジューラオブジェクトへのアクセス (Scheduler Access)**: `scheduler_instance.py`を通じて、シングルトンのスケジューラにアクセスする設計が採用されています。
+*   **スケジューラオブジェクトへのアクセス (Scheduler Access)**: `scheduler_instance.py`の`get_scheduler()`を通じて、アプリで共有する1つのスケジューラにアクセスする設計が採用されています。スケジューラは import 時には作らず、最初に`get_scheduler()`が呼ばれたときに作ります。
 
 
 

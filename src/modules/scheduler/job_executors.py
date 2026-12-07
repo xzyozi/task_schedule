@@ -411,7 +411,7 @@ def _handle_scheduled_failure(
     max_retries = config.retry_max_retries
     if allow_retry and attempt < max_retries:
         run_date = time_util.get_current_utc_time() + timedelta(seconds=config.retry_delay_seconds)
-        scheduler_instance.scheduler.add_job(
+        scheduler_instance.get_scheduler().add_job(
             job_sync.SCHEDULED_JOB_FUNC,
             trigger="date",
             run_date=run_date,

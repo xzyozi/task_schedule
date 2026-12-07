@@ -244,7 +244,7 @@ def get_timeline_data(db: Session) -> List[schemas.TimelineItem]:
 
     # Part 1: Scheduled Jobs & Workflows
     workflows_by_id = {wf.id: wf for wf in db.query(models.Workflow).all()}
-    scheduled_jobs = scheduler_instance.scheduler.get_jobs()
+    scheduled_jobs = scheduler_instance.get_scheduler().get_jobs()
     for job in scheduled_jobs:
         if job.next_run_time:
             start_time_aware = _make_aware_required(job.next_run_time)
@@ -361,7 +361,7 @@ def get_scheduled_jobs_info(db: Session) -> List[schemas.Job]:
     Retrieves a list of currently scheduled jobs, combining scheduler info
     with database definitions to return the full `schemas.Job` model.
     """
-    scheduled_jobs = scheduler_instance.scheduler.get_jobs()
+    scheduled_jobs = scheduler_instance.get_scheduler().get_jobs()
     job_ids = [job.id for job in scheduled_jobs if not job.id.startswith("workflow_")]
 
     if not job_ids:
@@ -415,12 +415,12 @@ def set_job_paused(db: Session, job_id: str, paused: bool, until: Optional[datet
     """
     job_def = job_definition_service.get(db, id=job_id)
     if job_def is not None:
-        job_sync.set_paused(scheduler_instance.scheduler, db, job_def, paused, until)
+        job_sync.set_paused(scheduler_instance.get_scheduler(), db, job_def, paused, until)
         return True
     if paused:
-        scheduler_instance.scheduler.pause_job(job_id)
+        scheduler_instance.get_scheduler().pause_job(job_id)
     else:
-        scheduler_instance.scheduler.resume_job(job_id)
+        scheduler_instance.get_scheduler().resume_job(job_id)
     return False
 
 
@@ -481,7 +481,7 @@ def get_unified_jobs_list(db: Session) -> List[schemas.UnifiedJobItem]:
     """
     Retrieves a unified list of all jobs and workflows for dashboard display.
     """
-    scheduled_jobs = {job.id: job for job in scheduler_instance.scheduler.get_jobs()}
+    scheduled_jobs = {job.id: job for job in scheduler_instance.get_scheduler().get_jobs()}
 
     unified_list = [_unified_job_item(job_def, scheduled_jobs) for job_def in db.query(models.JobDefinition).all()]
     unified_list += [_unified_workflow_item(workflow, scheduled_jobs) for workflow in db.query(models.Workflow).all()]
@@ -548,7 +548,7 @@ def run_workflow_immediately(workflow_id: int) -> Dict[str, str]:
     """
     Schedules a one-off, immediate execution of a workflow.
     """
-    scheduler_instance.scheduler.add_job(
+    scheduler_instance.get_scheduler().add_job(
         "modules.scheduler.job_executors:run_workflow", kwargs={"workflow_id": workflow_id}
     )
     return {"message": "Workflow scheduled for immediate execution."}

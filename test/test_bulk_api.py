@@ -30,7 +30,7 @@ def job_ids(client: Any) -> Generator[List[str], None, None]:
         _create_job(client, job_id)
     yield ids
     for job_id in ids:
-        job_sync.remove_job(scheduler_instance.scheduler, job_id)
+        job_sync.remove_job(scheduler_instance.get_scheduler(), job_id)
 
 
 def _is_paused(client: Any, job_id: str) -> bool:

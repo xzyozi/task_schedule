@@ -39,7 +39,7 @@ def get_available_tasks() -> List[schemas.AvailableTask]:
 
 def _get_next_run_time(job_id: str) -> Optional[datetime]:
     """Safely retrieves the next run time for a job."""
-    job = scheduler_instance.scheduler.get_job(job_id)
+    job = scheduler_instance.get_scheduler().get_job(job_id)
     return job.next_run_time if job else None
 
 
@@ -49,7 +49,7 @@ def _apply_to_scheduler(db_job: models.JobDefinition) -> None:
     反映に失敗しても定義の保存は取り消さず、起動時の全件照合で再度反映する。
     """
     try:
-        job_sync.apply_job(scheduler_instance.scheduler, db_job)
+        job_sync.apply_job(scheduler_instance.get_scheduler(), db_job)
     except Exception as e:
         logger.error(f"Failed to apply job '{db_job.id}' to the scheduler: {e}", exc_info=True)
 
@@ -130,7 +130,7 @@ def delete_job(job_id: str, db: Session = Depends(get_db)) -> Response:
     _ensure_editable(db_job)
 
     job_definition_service.remove(db, id=job_id)
-    job_sync.remove_job(scheduler_instance.scheduler, job_id)
+    job_sync.remove_job(scheduler_instance.get_scheduler(), job_id)
     logger.info(f"Removed job '{job_id}' from the database and the scheduler.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -145,7 +145,7 @@ def delete_bulk_jobs(payload: schemas.BulkJobUpdate, db: Session = Depends(get_d
         deleted_ids = service.delete_bulk_jobs(db, job_ids=job_ids)
         # 全件同期ではなく、DB から削除したジョブだけをスケジューラから外す（TSK-ADR-001 2.2 節）。
         for job_id in deleted_ids:
-            job_sync.remove_job(scheduler_instance.scheduler, job_id)
+            job_sync.remove_job(scheduler_instance.get_scheduler(), job_id)
             logger.info(f"Removed job '{job_id}' from scheduler.")
         return {"message": f"Successfully deleted {len(deleted_ids)} jobs."}
     except Exception as e:
