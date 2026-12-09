@@ -2,28 +2,49 @@
 
 {% block title %}Settings{% endblock %}
 
+{% block page_title %}設定{% endblock %}
+
 {% block content %}
 <div class="container mt-4">
     <h2>Settings</h2>
 
-    <ul class="nav nav-tabs" id="settingsTab" role="tablist">
-        <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="scheduler-tab" data-bs-toggle="tab" data-bs-target="#scheduler" type="button" role="tab" aria-controls="scheduler" aria-selected="true">Scheduler Control</button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="jobs-yaml-tab" data-bs-toggle="tab" data-bs-target="#jobs-yaml" type="button" role="tab" aria-controls="jobs-yaml" aria-selected="false">jobs.yaml Management</button>
-        </li>
-    </ul>
-    <div class="tab-content" id="settingsTabContent">
-        <div class="tab-pane fade show active" id="scheduler" role="tabpanel" aria-labelledby="scheduler-tab">
-            <h4 class="mt-3">Scheduler Actions</h4>
-            <button id="pauseScheduler" class="btn btn-warning me-2">Pause Scheduler</button>
-            <div id="schedulerStatus" class="mt-2"></div>
+    <div class="card mt-3" id="notification-card">
+        <div class="card-header">
+            <h4 class="mb-0">通知設定</h4>
         </div>
-        <div class="tab-pane fade" id="jobs-yaml" role="tabpanel" aria-labelledby="jobs-yaml-tab">
-            <h4 class="mt-3">jobs.yaml Content</h4>
-            <button id="downloadJobsYaml" class="btn btn-info mt-2">Download jobs.yaml</button>
-            <div id="jobsYamlStatus" class="mt-2"></div>
+        <div class="card-body">
+            <form id="notification-form" novalidate>
+                <div class="mb-3">
+                    <label for="email-recipients" class="form-label">通知先メールアドレス</label>
+                    <input type="text" class="form-control" id="email-recipients" name="email_recipients" autocomplete="off">
+                    <div class="form-text">複数ある場合は、カンマで区切ります。ジョブの再試行が尽きて失敗したときの通知先です。</div>
+                </div>
+                <div class="mb-3">
+                    <label for="webhook-url" class="form-label">Webhook URL</label>
+                    <input type="password" class="form-control" id="webhook-url" name="webhook_url" autocomplete="off">
+                    <div class="form-text">URL にトークンが含まれることがあるため、画面では伏せて表示します。</div>
+                </div>
+                <button type="submit" id="save-notification" class="btn btn-primary">保存</button>
+            </form>
+            <div id="notification-status" class="mt-2" role="status"></div>
+        </div>
+    </div>
+
+    <div class="card mt-4" id="current-config-card">
+        <div class="card-header">
+            <h4 class="mb-0">現在の設定（読み取り専用）</h4>
+        </div>
+        <div class="card-body">
+            <p class="text-muted">これらは起動時に決まります。YAML の変更は、サーバーを再起動したときに反映されます。</p>
+            <dl class="row mb-0" id="config-overview">
+                <dt class="col-sm-3">既定のタイムゾーン</dt>
+                <dd class="col-sm-9" id="config-default-timezone">-</dd>
+                <dt class="col-sm-3">システムジョブのファイル</dt>
+                <dd class="col-sm-9" id="config-system-jobs-file">-</dd>
+                <dt class="col-sm-3">ファイルの有無</dt>
+                <dd class="col-sm-9" id="config-system-jobs-file-exists">-</dd>
+            </dl>
+            <div id="config-overview-status" class="mt-2" role="status"></div>
         </div>
     </div>
 </div>
