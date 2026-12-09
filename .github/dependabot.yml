@@ -8,6 +8,10 @@ updates:
     # 公開直後のバージョンを避ける（サプライチェーン対策）。
     cooldown:
       default-days: 3
+    # メジャー更新は対象外にし、必要なときに手動で上げる。
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       # 末尾の空白で、プレフィックスの後ろにコロンが付くのを防ぐ。コミットメッセージの規約は「[種別] 概要」
       prefix: "[other] "
@@ -19,5 +23,9 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    # メジャー更新は対象外にし、必要なときに手動で上げる。
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "[other] "
