@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.joinpath("src")))
 from core.database import Base
 from modules.scheduler import models, schemas, service
 from modules.scheduler.job_executors import run_workflow
+from util.config_util import DEFAULT_ALLOWED_PYTHON_MODULES, AppConfig
 
 
 @pytest.fixture(scope="function")
@@ -35,6 +36,10 @@ def failing_step(*args, **kwargs):
     current_pythonpath = os.environ.get("PYTHONPATH", "")
     new_pythonpath = str(tmp_path) + os.path.pathsep + current_pythonpath if current_pythonpath else str(tmp_path)
     monkeypatch.setenv("PYTHONPATH", new_pythonpath)
+    # 一時モジュールは許可リスト外のため、このテストの間だけ許可する
+    monkeypatch.setattr(
+        AppConfig, "allowed_python_modules", property(lambda self: [*DEFAULT_ALLOWED_PYTHON_MODULES, "temp_workflow_tasks"])
+    )
     yield "temp_workflow_tasks"
     sys.path.pop(0)
 

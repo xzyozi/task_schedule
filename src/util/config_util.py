@@ -15,6 +15,9 @@ _default_project_root = Path(__file__).parent.parent.parent
 PROJECT_ROOT = Path(os.getenv("TASK_SCHEDULER_PROJECT_ROOT", str(_default_project_root)))
 CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 
+# Python ジョブの module として、設定に関係なく常に許可するプレフィックス
+DEFAULT_ALLOWED_PYTHON_MODULES = ("modules.scheduler.tasks",)
+
 
 class AppConfig:
     """A singleton-like class to manage application configuration from a YAML file."""
@@ -179,6 +182,35 @@ class AppConfig:
     def retry_delay_seconds(self) -> int:
         """失敗してから再試行するまでの秒数。"""
         return max(int(self.get("scheduler.retry.delay_seconds", 30)), 1)
+
+    @property
+    def allowed_python_modules(self) -> list[str]:
+        """
+        Python ジョブに指定できる module の許可リスト（プレフィックスの一覧）。
+        既定の modules.scheduler.tasks は常に含め、scheduler.allowed_python_modules の値を追加する。
+        """
+        configured = self.get("scheduler.allowed_python_modules") or []
+        if isinstance(configured, str):
+            configured = [configured]
+        allowed = list(DEFAULT_ALLOWED_PYTHON_MODULES)
+        for entry in configured if isinstance(configured, list) else []:
+            prefix = str(entry).strip().strip(".")
+            if prefix and prefix not in allowed:
+                allowed.append(prefix)
+        return allowed
+
+    def is_python_module_allowed(self, module: Any) -> bool:
+        """
+        module が許可リストに含まれるかを返す。
+        許可の判定は「完全一致、またはプレフィックス + '.' で始まる」とし、
+        'modules.scheduler.tasks_evil' のような前方一致は許可しない。
+        各要素が識別子でない名前（'..'、パス区切り、':' を含むものなど）は、リストに関係なく拒否する。
+        """
+        if not isinstance(module, str) or not module:
+            return False
+        if not all(part.isidentifier() for part in module.split(".")):
+            return False
+        return any(module == prefix or module.startswith(prefix + ".") for prefix in self.allowed_python_modules)
 
     @property
     def email_config(self) -> dict:
