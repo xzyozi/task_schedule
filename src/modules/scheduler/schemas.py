@@ -323,8 +323,16 @@ class WorkflowBase(BaseModel):
     name: str
     description: Optional[str] = None
     schedule: Optional[str] = None
+    # cron を解釈する地域名（例: Asia/Tokyo）。登録時に省略した場合は、起動時の既定のタイムゾーンを保存し、
+    # 更新時に省略した場合は、保存済みの値を変えない（TSK-DD-001）
+    timezone: Optional[str] = None
     is_enabled: bool = True
     params_def: Optional[List[WorkflowParameter]] = None
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, v: Optional[str]) -> Optional[str]:
+        return BaseTrigger.validate_timezone(v)
 
 
 class WorkflowCreate(WorkflowBase):
@@ -333,6 +341,7 @@ class WorkflowCreate(WorkflowBase):
 
 class Workflow(WorkflowBase):
     id: int
+    timezone: str = "UTC"
     steps: List[WorkflowStep] = []
     runs: List["WorkflowRun"] = []
     model_config = ConfigDict(from_attributes=True)

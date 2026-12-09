@@ -1,4 +1,5 @@
 from apscheduler.jobstores.base import JobLookupError
+from apscheduler.triggers.cron import CronTrigger
 
 from core import database
 from modules.scheduler import models, scheduler_instance
@@ -39,17 +40,21 @@ def schedule_workflow(workflow: models.Workflow) -> None:
 
         minute, hour, day, month, day_of_week = cron_parts
 
-        scheduler_instance.get_scheduler().add_job(
-            "modules.scheduler.job_executors:run_workflow",
-            trigger="cron",
-            args=[workflow.id],
-            id=job_id,
-            replace_existing=True,
+        # cron は、ワークフローに保存した地域名で解釈する（TSK-DD-001）
+        trigger = CronTrigger(
             minute=minute,
             hour=hour,
             day=day,
             month=month,
             day_of_week=day_of_week,
+            timezone=workflow.timezone or "UTC",
+        )
+        scheduler_instance.get_scheduler().add_job(
+            "modules.scheduler.job_executors:run_workflow",
+            trigger=trigger,
+            args=[workflow.id],
+            id=job_id,
+            replace_existing=True,
             misfire_grace_time=3600,
             max_instances=1,
             jobstore="default",

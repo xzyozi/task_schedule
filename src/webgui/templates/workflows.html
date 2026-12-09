@@ -21,6 +21,7 @@
                             <th scope="col">ワークフロー名</th>
                             <th scope="col">説明</th>
                             <th scope="col">スケジュール</th>
+                            <th scope="col">タイムゾーン</th>
                             <th scope="col">操作</th>
                         </tr>
                     </thead>
@@ -54,6 +55,11 @@
                     <div class="mb-3">
                         <label for="workflow-schedule" class="form-label">スケジュール (Cron形式)</label>
                         <input type="text" class="form-control" id="workflow-schedule" placeholder="* * * * *">
+                    </div>
+                    <div class="mb-3">
+                        <label for="workflow-timezone" class="form-label">タイムゾーン</label>
+                        <input type="text" class="form-control" id="workflow-timezone" placeholder="例: Asia/Tokyo">
+                        <div class="form-text">スケジュールをこのタイムゾーンで解釈します。新規作成時は、ブラウザのタイムゾーンが入ります。</div>
                     </div>
                     <div class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" role="switch" id="workflow-enabled" checked>

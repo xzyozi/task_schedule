@@ -34,6 +34,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         if database.engine is None:
             raise RuntimeError("Database engine is not initialized.")
         schema_migration.ensure_job_definition_columns(database.engine)
+        schema_migration.ensure_workflow_columns(database.engine)
         system_jobs.sync_system_jobs_from_yaml(config.system_jobs_file)
         scheduler_instance.start_scheduler()
         job_sync.reconcile_jobs_from_db()

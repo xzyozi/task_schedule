@@ -225,6 +225,7 @@ def test_e2e_workflow_detail_shows_the_steps(page: Any, live_server: str) -> Non
     """ワークフロー詳細に、各ステップの種類と実行内容が表示される。"""
     payload = {
         "name": _new_id("e2e_workflow"),
+        "timezone": "Asia/Tokyo",
         "steps": [
             {"name": "build", "step_order": 1, "task_parameters": {"task_type": "shell", "command": "echo build"}},
         ],
@@ -239,8 +240,18 @@ def test_e2e_workflow_detail_shows_the_steps(page: Any, live_server: str) -> Non
         expect(row).to_contain_text("build")
         expect(row).to_contain_text("shell")
         expect(row).to_contain_text("echo build")
+        expect(page.locator("#workflow-timezone")).to_have_text("Asia/Tokyo")
     finally:
         page.request.delete(f"{live_server}/api/workflows/{workflow_id}")
+
+
+@pytest.mark.playwright
+def test_e2e_workflow_form_defaults_to_the_browser_timezone(page: Any, live_server: str) -> None:
+    """新規ワークフローのフォームには、ブラウザのタイムゾーンが初期値として入る。"""
+    page.goto(f"{live_server}/workflows")
+    browser_timezone = page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
+
+    expect(page.locator("#workflow-timezone")).to_have_value(browser_timezone)
 
 
 @pytest.mark.playwright
