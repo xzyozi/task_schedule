@@ -26,6 +26,7 @@
 *   **データベース/ORM**: SQLAlchemy
 *   **設定ファイル**: PyYAML (`jobs.yaml`), Pydantic (バリデーション)
 *   **ファイル監視**: Watchdog
+*   **対応OS**: OSを問いません。CIはUbuntuで実行し、Windowsでも利用しています。
 
 ## セットアップ方法
 
