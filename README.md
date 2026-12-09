@@ -26,6 +26,7 @@ As described in the design documentation, this system is built to be a stateful,
 *   **Database/ORM**: SQLAlchemy (with support for SQLite, PostgreSQL)
 *   **Configuration**: PyYAML for `jobs.yaml`, Pydantic for validation
 *   **File Monitoring**: Watchdog
+*   **Platform**: OS-independent. CI runs on Ubuntu, and the project is also used on Windows.
 
 ## Getting Started
 

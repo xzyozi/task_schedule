@@ -34,8 +34,10 @@ def _split_shell_command(command: str) -> list:
     標準の shlex.split() (posix=True) は POSIX シェル文法でパースするため、
     Windows パスの区切り文字 '\\' をエスケープ文字として解釈し、パスを破壊してしまう
     (例: 'C:\\Users\\test' -> 'C:Userstest')。
-    このプロジェクトはWindows専用のため、posix=False で分割してバックスラッシュを
-    保持し、その後に残る引用符(") のみを手動で除去する。
+    このプロジェクトは OS を問わず動作する方針のため、Windows のパスを壊さないよう
+    posix=False で分割してバックスラッシュを保持し、その後に残る引用符のみを手動で
+    除去する。POSIX のパスにも同じ分割が使える。ただし、バックスラッシュによる
+    エスケープは解釈しない。
     """
     parts = shlex.split(command, posix=False)
     cleaned = []
