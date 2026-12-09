@@ -23,7 +23,7 @@
 | **ワークフロー管理** | `/workflows` | `workflows.html` | `workflows.js`, `api_config.js` | ワークフロー一覧、新規登録 |
 | **ワークフロー詳細** | `/workflows/{workflow_id}` | `workflow_detail.html` | `workflow_detail.js`, `api_config.js` | ワークフロー構成ステップ、依存関係表示、ログ |
 | **実行ログ** | `/logs` | `logs.html` | `logs.js`, `api_config.js` | システム全体の実行ログ検索・フィルター |
-| **設定** | `/settings` | `settings.html` | `settings.js`, `api_config.js` | `jobs.yaml` 設定閲覧・直接更新・スケジューラ制御 |
+| **設定** | `/settings` | `settings.html` | `settings.js`, `api_config.js` | 通知設定の編集・保存、現在の設定の表示（読み取り専用） |
 
 ---
 
@@ -61,11 +61,17 @@
   - バリデーションエラー時はモーダル内にインライン警告を表示。
 
 ### 3.3 設定画面 (`/settings`)
-- **`jobs.yaml` エディタ**:
-  - 現在のジョブ定義 YAML をテキストエリア表示。
-  - 保存ボタン押下時、`/api/config/yaml` に `PUT` リクエストを送信しホットリロードを実施。
-- **スケジューラ制御**:
-  - スケジューラ全体の一時停止・再開・リロードボタン。
+- **方針**: 設定画面から YAML は編集しない。YAML（`jobs.yaml`）は起動時にだけ反映する（TSK-ADR-001）。設定画面で行うのは、次の2つだけである。
+- **通知設定**（`#notification-form`）:
+  - 通知先メールアドレス（`#email-recipients`、複数はカンマ区切り）と Webhook URL（`#webhook-url`）を入力し、`保存` ボタンで保存する。
+  - 画面を開いたとき、`GET /api/config/notification-settings` で現在の値を取得して入力欄に入れる。
+  - 保存時は `POST /api/config/notification-settings` に `email_recipients` と `webhook_url` を送る。成功したら、同じ API で読み直して入力欄へ反映し、「保存しました。」と表示する。失敗したら赤字で「保存に失敗しました。」と表示する。
+  - Webhook URL にはトークンが含まれることがあるため、入力欄は `type="password"` とし、値を画面に出さない。
+- **現在の設定（読み取り専用）**（`#config-overview`）:
+  - `GET /api/config/overview` から、起動時に決めた既定のタイムゾーン（`default_timezone`）、システムジョブの YAML ファイルのパス（`system_jobs_file`）とファイルの有無（`system_jobs_file_exists`）を取得して表示する。
+  - この API は秘密情報（API キー、DB の接続文字列、メールの認証情報など）を返さない。返すキーは上記の3つだけである。
+  - 「YAML の変更は、サーバーを再起動したときに反映される」旨の説明を画面に示す。
+- **対象外**: YAML の編集・保存・ダウンロード、スケジューラ全体の一時停止・再開、API キーの入力（API キーを設定しない、`127.0.0.1` 限定の運用とする）。
 
 ---
 
@@ -82,7 +88,7 @@ src/webgui/static/
 ├── workflows.js       # ワークフロー一覧制御
 ├── workflow_detail.js # ワークフローステップ可視化・ログ
 ├── logs.js            # ログ検索・フィルタリング
-├── settings.js        # jobs.yaml エディタ & スケジューラ制御
+├── settings.js        # 通知設定の編集・保存 & 現在の設定の表示
 ├── timeline.js        # vis.js タイムラインレンダリング
 └── style.css          # カスタムスタイル
 ```
