@@ -21,6 +21,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                 document.getElementById('workflow-name').textContent = workflow.name;
                 document.getElementById('workflow-description').textContent = workflow.description || '';
                 document.getElementById('workflow-schedule').textContent = workflow.schedule || 'N/A';
+                document.getElementById('workflow-timezone').textContent = workflow.timezone || 'N/A';
                 document.getElementById('workflow-status').innerHTML = `<span class="badge bg-${workflow.is_enabled ? 'success' : 'secondary'}">${workflow.is_enabled ? '有効' : '無効'}</span>`;
 
                 const stepsBody = document.getElementById('workflow-steps-body');

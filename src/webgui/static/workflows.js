@@ -11,6 +11,7 @@ document.addEventListener('DOMContentLoaded', async function () {
     const workflowForm = document.getElementById('workflow-form');
     const workflowFormTitle = document.getElementById('workflow-form-title');
     const workflowIdInput = document.getElementById('workflow-id-hidden');
+    const workflowTimezoneInput = document.getElementById('workflow-timezone');
 
     const paramsContainer = document.getElementById('params-container');
     const addParamBtn = document.getElementById('add-param-btn');
@@ -28,6 +29,10 @@ document.addEventListener('DOMContentLoaded', async function () {
     const confirmRunWorkflowBtn = document.getElementById('confirm-run-workflow-btn');
 
     // --- Utility Functions ---
+
+    function browserTimezone() {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    }
 
     function showToast(message, type = 'success') {
         // Implementation from jobs.js or a shared utility file
@@ -241,6 +246,8 @@ document.addEventListener('DOMContentLoaded', async function () {
         stepsContainer.innerHTML = '';
         paramsContainer.innerHTML = '';
         workflowFormTitle.textContent = '新規ワークフロー作成';
+        // 新規作成の初期値は、ブラウザのタイムゾーン
+        workflowTimezoneInput.value = browserTimezone();
     }
 
     // --- API Fetching ---
@@ -278,6 +285,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                         <td><a href="/workflows/${safeId}">${escapeHtml(wf.name)}</a></td>
                         <td>${escapeHtml(wf.description || '')}</td>
                         <td>${escapeHtml(wf.schedule || 'N/A')}</td>
+                        <td>${escapeHtml(wf.timezone || 'N/A')}</td>
                         <td>
                             <button class="btn btn-sm btn-info btn-edit-workflow" data-workflow-id="${safeId}">編集</button>
                             <button class="btn btn-sm btn-success btn-run-workflow" data-workflow-id="${safeId}" data-workflow-name="${escapeHtml(wf.name)}">実行</button>
@@ -386,6 +394,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             name: document.getElementById('workflow-name').value,
             description: document.getElementById('workflow-description').value,
             schedule: document.getElementById('workflow-schedule').value,
+            timezone: workflowTimezoneInput.value.trim() || null,
             is_enabled: document.getElementById('workflow-enabled').checked,
             params_def: params_def,
             steps: steps,
@@ -423,6 +432,7 @@ document.addEventListener('DOMContentLoaded', async function () {
             document.getElementById('workflow-name').value = workflow.name;
             document.getElementById('workflow-description').value = workflow.description;
             document.getElementById('workflow-schedule').value = workflow.schedule;
+            workflowTimezoneInput.value = workflow.timezone || browserTimezone();
             document.getElementById('workflow-enabled').checked = workflow.is_enabled;
 
             paramsContainer.innerHTML = '';
@@ -474,6 +484,7 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     // --- Initial Load ---
     (async () => {
+        workflowTimezoneInput.value = browserTimezone();
         await fetchAvailableTasks();
         fetchAndDisplayWorkflows();
     })();

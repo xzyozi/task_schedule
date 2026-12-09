@@ -35,6 +35,9 @@ class WorkflowCRUD(CRUDBase[models.Workflow, schemas.WorkflowCreate, schemas.Wor
         Create a new workflow and its associated steps.
         """
         workflow_data = obj_in.model_dump(exclude={"steps"})
+        # タイムゾーンを省略した場合は、起動時に決めた既定のタイムゾーンを保存する（TSK-ADR-001 2.7 節）
+        if not workflow_data.get("timezone"):
+            workflow_data["timezone"] = scheduler_instance.get_default_timezone()
         db_workflow = self.model(**workflow_data)
         db.add(db_workflow)
         db.commit()
@@ -60,6 +63,9 @@ class WorkflowCRUD(CRUDBase[models.Workflow, schemas.WorkflowCreate, schemas.Wor
             db_obj.name = obj_in.name
 
         update_data = obj_in.model_dump(exclude={"steps", "name"})
+        # タイムゾーンを省略した更新では、保存済みの値を変えない
+        if not update_data.get("timezone"):
+            update_data.pop("timezone", None)
         for field, value in update_data.items():
             setattr(db_obj, field, value)
 

@@ -39,6 +39,8 @@ class Workflow(Base):
     name: Mapped[str] = mapped_column(nullable=False, unique=True)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     schedule: Mapped[Optional[str]] = mapped_column(nullable=True)  # e.g., Cron string
+    # cron を解釈する地域名（例: Asia/Tokyo）。列を追加する前の既存行は UTC（TSK-DD-001）
+    timezone: Mapped[str] = mapped_column(default="UTC", server_default="UTC", nullable=False)
     is_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
     params_def: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
 

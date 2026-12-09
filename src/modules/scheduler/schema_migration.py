@@ -7,7 +7,7 @@ Base.metadata.create_all() は既存テーブルに列を追加しないため�
 
 from typing import Dict
 
-from sqlalchemy import inspect, text
+from sqlalchemy import Table, inspect, text
 from sqlalchemy.engine import Engine
 
 from util import logger_util
@@ -25,15 +25,29 @@ _JOB_DEFINITION_COLUMNS: Dict[str, str] = {
 }
 
 
+# workflows テーブルの追加列。既存の実行時刻を変えないよう、既存行は UTC にする（TSK-DD-001）
+_WORKFLOW_COLUMNS: Dict[str, str] = {
+    "timezone": "'UTC'",
+}
+
+
 def ensure_job_definition_columns(engine: Engine) -> None:
     """job_definitions テーブルに不足している列を追加する。"""
-    table = models.JobDefinition.__table__
+    _ensure_columns(engine, models.JobDefinition.__table__, _JOB_DEFINITION_COLUMNS)
+
+
+def ensure_workflow_columns(engine: Engine) -> None:
+    """workflows テーブルに不足している列を追加する。"""
+    _ensure_columns(engine, models.Workflow.__table__, _WORKFLOW_COLUMNS)
+
+
+def _ensure_columns(engine: Engine, table: Table, defaults: Dict[str, str]) -> None:
     inspector = inspect(engine)
     if not inspector.has_table(table.name):
         return
 
     existing = {column["name"] for column in inspector.get_columns(table.name)}
-    missing = [name for name in _JOB_DEFINITION_COLUMNS if name not in existing]
+    missing = [name for name in defaults if name not in existing]
     if not missing:
         return
 
@@ -41,7 +55,7 @@ def ensure_job_definition_columns(engine: Engine) -> None:
         for name in missing:
             column = table.columns[name]
             column_type = column.type.compile(dialect=engine.dialect)
-            default = _JOB_DEFINITION_COLUMNS[name]
+            default = defaults[name]
             not_null = "" if column.nullable else " NOT NULL"
             statement = f"ALTER TABLE {table.name} ADD COLUMN {name} {column_type} DEFAULT {default}{not_null}"
             connection.execute(text(statement))
