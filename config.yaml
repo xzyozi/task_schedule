@@ -57,6 +57,13 @@ scheduler:
   # YAML file that defines system jobs. Applied at startup (TSK-ADR-001).
   # Relative paths are resolved from the project root.
   system_jobs_file: "jobs.yaml"
+  # Python modules that Python jobs may run (TSK-FT-002).
+  # 'modules.scheduler.tasks' is always allowed. Add other module name prefixes here.
+  # A module is allowed when it equals a prefix or starts with "<prefix>." (so
+  # 'my_tasks' allows 'my_tasks.main' but not 'my_tasks_evil'). Restart the server after editing.
+  # Jobs outside the list are rejected on registration (HTTP 422) and fail at run time.
+  # allowed_python_modules:
+  #   - "my_tasks"
   # Retry policy for scheduled jobs that fail.
   # max_retries: 0 disables retries. After the final failure, a notification is sent
   # to the email recipients in the notification settings (if any).

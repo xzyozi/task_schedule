@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator, model_validator
 
 from modules.scheduler import models
+from util.config_util import config
 
 
 class BaseTrigger(BaseModel):
@@ -151,6 +152,31 @@ class EmailJobParams(BaseModel):
 AnyJobParams = Union[PythonJobParams, ShellJobParams, EmailJobParams]
 
 
+def python_module_error(module: Any) -> Optional[str]:
+    """module が Python ジョブの許可リスト外ならエラーメッセージを返す。許可内なら None を返す。"""
+    if config.is_python_module_allowed(module):
+        return None
+    return (
+        f"Python module '{module}' is not allowed. "
+        f"Allowed module prefixes: {', '.join(config.allowed_python_modules)}. "
+        "Add more with 'scheduler.allowed_python_modules' in config.yaml."
+    )
+
+
+def _ensure_python_module_allowed(params: Optional[AnyJobParams]) -> None:
+    """
+    Python ジョブの module が許可リスト内であることを検証する（TSK-FT-002）。
+
+    登録・更新の入力（JobCreate / JobUpdate / WorkflowStepCreate）だけで検証する。
+    PythonJobParams 自体では検証しない。DB に保存済みのジョブの読み込みを失敗させないためで、
+    保存済みのジョブは実行時に job_executors が検査する。
+    """
+    if isinstance(params, PythonJobParams):
+        message = python_module_error(params.module)
+        if message:
+            raise ValueError(message)
+
+
 # --- Core Job Schemas ---
 
 
@@ -219,6 +245,11 @@ class JobCreate(JobBase):
         _ensure_positive_interval(self.trigger)
         return self
 
+    @model_validator(mode="after")
+    def check_python_module(self) -> "JobCreate":
+        _ensure_python_module_allowed(self.task_parameters)
+        return self
+
 
 class JobUpdate(BaseModel):
     name: Optional[str] = None
@@ -233,6 +264,11 @@ class JobUpdate(BaseModel):
     @model_validator(mode="after")
     def check_interval(self) -> "JobUpdate":
         _ensure_positive_interval(self.trigger)
+        return self
+
+    @model_validator(mode="after")
+    def check_python_module(self) -> "JobUpdate":
+        _ensure_python_module_allowed(self.task_parameters)
         return self
 
 
@@ -309,7 +345,10 @@ class WorkflowStepBase(BaseModel):
 
 
 class WorkflowStepCreate(WorkflowStepBase):
-    pass
+    @model_validator(mode="after")
+    def check_python_module(self) -> "WorkflowStepCreate":
+        _ensure_python_module_allowed(self.task_parameters)
+        return self
 
 
 class WorkflowStep(WorkflowStepBase):

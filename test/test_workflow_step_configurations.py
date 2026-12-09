@@ -18,11 +18,16 @@ def test_get_available_tasks(client):
         assert "parameters" in task
 
 
-def test_workflow_create_with_complex_step_configurations(client):
+def test_workflow_create_with_complex_step_configurations(client, monkeypatch):
     """
     動的パラメータ定義（params_def）および複数ステップ（python/shell, on_failure, run_in_background）を
     含むワークフローが正しく作成・保存されることを確認する。
     """
+    # modules.sample は既定の許可リスト外のため、このテストの間だけ許可する
+    monkeypatch.setattr(
+        "util.config_util.AppConfig.allowed_python_modules",
+        property(lambda self: ["modules.scheduler.tasks", "modules.sample"]),
+    )
     payload = {
         "name": "Complex Step Workflow",
         "description": "ステップ設定と動的パラメータのテスト",

@@ -265,6 +265,13 @@ def execute_python_job(
         target_func_path = f"{module}:{function}"
         job_log.start(target_func_path)
 
+        # 許可リスト外の module は実行しない。DB に保存済みのジョブや jobs.yaml 経由のジョブにも効かせる
+        module_error = schemas.python_module_error(module)
+        if module_error:
+            logger.error(f"Rejected Python job '{job_id}': {module_error}")
+            job_log.end(exit_code=1, stderr=module_error)
+            return _failure_result(module_error)
+
         # Collect all non-standard params to be passed to the task function.
         func_kwargs = {
             k: v
