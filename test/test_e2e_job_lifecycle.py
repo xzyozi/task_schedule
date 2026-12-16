@@ -24,6 +24,7 @@ from typing import Any, Callable, Dict, Generator, List, Tuple
 import uuid
 
 import pytest
+from apscheduler.executors.pool import ThreadPoolExecutor
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -47,6 +48,21 @@ RUN_TIMEOUT_SECONDS = 60.0
 
 
 # --- fixtures ---
+
+
+def _renew_scheduler_executor() -> None:
+    """
+    スケジューラの実行用スレッドプールを、新しいものに入れ替える。
+
+    スケジューラはプロセス内で 1 つを共有している。先に動いた別のテスト（TestClient のライフスパンなど）が
+    スケジューラを停止すると、その実行用スレッドプールも閉じる。あとから同じスケジューラを開始し直しても、
+    閉じたプールは作り直されないため、ジョブを実行しようとしても
+    "cannot schedule new futures after shutdown" で失敗し、履歴が残らない。
+    このファイルだけを動かすと起きず、他のテストと一緒に動かしたときだけ起きる。
+    """
+    scheduler = scheduler_instance.get_scheduler()
+    scheduler.remove_executor("default")
+    scheduler.add_executor(ThreadPoolExecutor(20), "default")
 
 
 @pytest.fixture(scope="module")
@@ -76,6 +92,7 @@ def exec_db(live_server: str) -> Generator[sessionmaker, None, None]:
     app.dependency_overrides[get_db] = override_get_db
     database.engine, database.SessionLocal = engine, session_factory
     job_executors.get_notification_settings = lambda: {"email_recipients": "", "webhook_url": ""}
+    _renew_scheduler_executor()
     try:
         yield session_factory
     finally:
