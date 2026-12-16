@@ -33,13 +33,17 @@ document.addEventListener('DOMContentLoaded', async function () {
     const triggerTimezoneInput = document.getElementById('trigger-timezone');
     const cronFieldsDiv = document.getElementById('cron-fields');
     const intervalFieldsDiv = document.getElementById('interval-fields');
+    const cronSecondInput = document.getElementById('cron-second');
     const cronMinuteInput = document.getElementById('cron-minute');
     const cronHourInput = document.getElementById('cron-hour');
+    const cronDayInput = document.getElementById('cron-day');
+    const cronMonthInput = document.getElementById('cron-month');
     const cronDayOfWeekInput = document.getElementById('cron-day-of-week');
     const intervalWeeksInput = document.getElementById('interval-weeks');
     const intervalDaysInput = document.getElementById('interval-days');
     const intervalHoursInput = document.getElementById('interval-hours');
     const intervalMinutesInput = document.getElementById('interval-minutes');
+    const intervalSecondsInput = document.getElementById('interval-seconds');
 
     // Bulk action elements
     const selectAllCheckbox = document.getElementById('select-all-jobs');
@@ -97,6 +101,8 @@ document.addEventListener('DOMContentLoaded', async function () {
         const isJson = param.type.includes('Dict') || param.type.includes('List');
         const isBool = param.type.toLowerCase().includes('bool');
         const isLiteral = param.type.startsWith('Literal');
+        // メール本文など、複数行の長文を書く欄は textarea にする
+        const isLongText = param.name === 'body';
 
         if (isBool) {
             input = document.createElement('input');
@@ -122,6 +128,11 @@ document.addEventListener('DOMContentLoaded', async function () {
             input.rows = 3;
             input.placeholder = `Enter JSON for ${param.name}`;
             input.className = 'form-control';
+            input.dataset.json = 'true';
+        } else if (isLongText) {
+            input = document.createElement('textarea');
+            input.rows = 6;
+            input.className = 'form-control';
         } else {
             input = document.createElement('input');
             input.type = param.type.toLowerCase().includes('int') ? 'number' : 'text';
@@ -145,6 +156,15 @@ document.addEventListener('DOMContentLoaded', async function () {
         return formGroup;
     }
 
+    // シェルジョブは shlex.split で分割し、shell=False で実行する（シェルを通さない）
+    function createShellCommandNote() {
+        const note = document.createElement('div');
+        note.id = 'shell-command-note';
+        note.className = 'form-text';
+        note.textContent = 'コマンドはシェルを通さずに実行します。パイプ（|）、リダイレクト（>）、&& などのシェルの機能は使えません。必要な場合は、スクリプトを用意して、そのスクリプトを実行してください。';
+        return note;
+    }
+
     function generateParamsForm(taskId) {
         dynamicParamsContainer.innerHTML = '';
         const selectedTask = availableTasks.find(t => t.id === taskId);
@@ -156,6 +176,9 @@ document.addEventListener('DOMContentLoaded', async function () {
 
         selectedTask.parameters.forEach(param => {
             const field = generateFormField(param);
+            if (selectedTask.task_type === 'shell' && param.name === 'command') {
+                field.appendChild(createShellCommandNote());
+            }
             dynamicParamsContainer.appendChild(field);
         });
         dynamicParamsContainer.classList.remove('d-none');
@@ -224,7 +247,7 @@ document.addEventListener('DOMContentLoaded', async function () {
 
                 if (input.type === 'checkbox') {
                     input.checked = !!value;
-                } else if (input.tagName === 'TEXTAREA') {
+                } else if (input.tagName === 'TEXTAREA' && input.dataset.json === 'true') {
                     input.value = JSON.stringify(value, null, 2);
                 } else {
                     input.value = value;
@@ -237,14 +260,18 @@ document.addEventListener('DOMContentLoaded', async function () {
         const trigger = job.trigger;
         triggerTimezoneInput.value = trigger.timezone || '';
         if (trigger.type === 'cron') {
+            cronSecondInput.value = trigger.second || '';
             cronMinuteInput.value = trigger.minute || '*';
             cronHourInput.value = trigger.hour || '*';
+            cronDayInput.value = trigger.day || '*';
+            cronMonthInput.value = trigger.month || '*';
             cronDayOfWeekInput.value = trigger.day_of_week || '*';
         } else if (trigger.type === 'interval') {
             intervalWeeksInput.value = trigger.weeks || 0;
             intervalDaysInput.value = trigger.days || 0;
             intervalHoursInput.value = trigger.hours || 0;
             intervalMinutesInput.value = trigger.minutes || 0;
+            intervalSecondsInput.value = trigger.seconds || 0;
         }
 
         jobFormTitle.textContent = `ジョブ編集: ${job.name}`;
@@ -306,7 +333,8 @@ document.addEventListener('DOMContentLoaded', async function () {
     function formatTrigger(trigger) {
         if (!trigger) return 'N/A';
         if (trigger.type === 'cron') {
-            return `Cron: ${escapeHtml(trigger.minute || '*')} ${escapeHtml(trigger.hour || '*')} * * ${escapeHtml(trigger.day_of_week || '*')}${formatTimezone(trigger)}`;
+            const second = trigger.second ? `${escapeHtml(trigger.second)} ` : '';
+            return `Cron: ${second}${escapeHtml(trigger.minute || '*')} ${escapeHtml(trigger.hour || '*')} ${escapeHtml(trigger.day || '*')} ${escapeHtml(trigger.month || '*')} ${escapeHtml(trigger.day_of_week || '*')}${formatTimezone(trigger)}`;
         }
         if (trigger.type === 'interval') {
             let parts = [];
@@ -460,11 +488,25 @@ document.addEventListener('DOMContentLoaded', async function () {
             jobData.trigger.minute = cronMinuteInput.value;
             jobData.trigger.hour = cronHourInput.value;
             jobData.trigger.day_of_week = cronDayOfWeekInput.value;
+            // 日・月・秒は、空欄なら送らず、スケジューラの既定（日・月は "*"、秒は 0）に任せる。
+            // 日・月の "*" は既定と同じなので送らない（これまでのジョブと同じ保存内容にする）
+            const optionalCronFields = [
+                ['second', cronSecondInput, ''],
+                ['day', cronDayInput, '*'],
+                ['month', cronMonthInput, '*'],
+            ];
+            optionalCronFields.forEach(([field, input, defaultValue]) => {
+                const value = input.value.trim();
+                if (value && value !== defaultValue) {
+                    jobData.trigger[field] = value;
+                }
+            });
         } else {
             jobData.trigger.weeks = parseInt(intervalWeeksInput.value) || 0;
             jobData.trigger.days = parseInt(intervalDaysInput.value) || 0;
             jobData.trigger.hours = parseInt(intervalHoursInput.value) || 0;
             jobData.trigger.minutes = parseInt(intervalMinutesInput.value) || 0;
+            jobData.trigger.seconds = parseInt(intervalSecondsInput.value) || 0;
         }
 
         fetch(url, {

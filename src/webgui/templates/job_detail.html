@@ -44,15 +44,27 @@
                     <!-- Cron Fields (Readonly) -->
                     <div id="cron-fields-detail">
                         <div class="row">
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-2 mb-3">
+                                <label for="cron-second" class="form-label">秒</label>
+                                <input type="text" class="form-control" id="cron-second" readonly>
+                            </div>
+                            <div class="col-md-2 mb-3">
                                 <label for="cron-minute" class="form-label">分</label>
                                 <input type="text" class="form-control" id="cron-minute" readonly>
                             </div>
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-2 mb-3">
                                 <label for="cron-hour" class="form-label">時</label>
                                 <input type="text" class="form-control" id="cron-hour" readonly>
                             </div>
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-2 mb-3">
+                                <label for="cron-day" class="form-label">日</label>
+                                <input type="text" class="form-control" id="cron-day" readonly>
+                            </div>
+                            <div class="col-md-2 mb-3">
+                                <label for="cron-month" class="form-label">月</label>
+                                <input type="text" class="form-control" id="cron-month" readonly>
+                            </div>
+                            <div class="col-md-2 mb-3">
                                 <label for="cron-day-of-week" class="form-label">曜日</label>
                                 <input type="text" class="form-control" id="cron-day-of-week" readonly>
                             </div>
@@ -62,21 +74,25 @@
                     <!-- Interval Fields (Readonly) -->
                     <div id="interval-fields-detail" class="d-none">
                         <div class="row">
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md mb-3">
                                 <label for="interval-weeks" class="form-label">週</label>
                                 <input type="number" class="form-control" id="interval-weeks" readonly>
                             </div>
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md mb-3">
                                 <label for="interval-days" class="form-label">日</label>
                                 <input type="number" class="form-control" id="interval-days" readonly>
                             </div>
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md mb-3">
                                 <label for="interval-hours" class="form-label">時</label>
                                 <input type="number" class="form-control" id="interval-hours" readonly>
                             </div>
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md mb-3">
                                 <label for="interval-minutes" class="form-label">分</label>
                                 <input type="number" class="form-control" id="interval-minutes" readonly>
+                            </div>
+                            <div class="col-md mb-3">
+                                <label for="interval-seconds" class="form-label">秒</label>
+                                <input type="number" class="form-control" id="interval-seconds" readonly>
                             </div>
                         </div>
                     </div>
