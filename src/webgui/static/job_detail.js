@@ -14,13 +14,17 @@ document.addEventListener('DOMContentLoaded', async function () {
     const triggerTypeInput = document.getElementById('trigger-type');
     const cronFieldsDiv = document.getElementById('cron-fields-detail');
     const intervalFieldsDiv = document.getElementById('interval-fields-detail');
+    const cronSecondInput = document.getElementById('cron-second');
     const cronMinuteInput = document.getElementById('cron-minute');
     const cronHourInput = document.getElementById('cron-hour');
+    const cronDayInput = document.getElementById('cron-day');
+    const cronMonthInput = document.getElementById('cron-month');
     const cronDayOfWeekInput = document.getElementById('cron-day-of-week');
     const intervalWeeksInput = document.getElementById('interval-weeks');
     const intervalDaysInput = document.getElementById('interval-days');
     const intervalHoursInput = document.getElementById('interval-hours');
     const intervalMinutesInput = document.getElementById('interval-minutes');
+    const intervalSecondsInput = document.getElementById('interval-seconds');
 
     // Execution History Elements
     const executionHistoryBody = document.getElementById('execution-history-body');
@@ -96,14 +100,18 @@ document.addEventListener('DOMContentLoaded', async function () {
                 showTriggerFields(job.trigger.type);
 
                 if (job.trigger.type === 'cron') {
+                    cronSecondInput.value = job.trigger.second || '0';
                     cronMinuteInput.value = job.trigger.minute || '*';
                     cronHourInput.value = job.trigger.hour || '*';
+                    cronDayInput.value = job.trigger.day || '*';
+                    cronMonthInput.value = job.trigger.month || '*';
                     cronDayOfWeekInput.value = job.trigger.day_of_week || '*';
                 } else if (job.trigger.type === 'interval') {
                     intervalWeeksInput.value = job.trigger.weeks || 0;
                     intervalDaysInput.value = job.trigger.days || 0;
                     intervalHoursInput.value = job.trigger.hours || 0;
                     intervalMinutesInput.value = job.trigger.minutes || 0;
+                    intervalSecondsInput.value = job.trigger.seconds || 0;
                 }
             })
             .catch(error => {

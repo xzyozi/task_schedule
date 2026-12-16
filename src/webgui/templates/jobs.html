@@ -103,39 +103,56 @@
                     <!-- Cron Fields -->
                     <div id="cron-fields">
                         <div class="row">
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-2 mb-3">
+                                <label for="cron-second" class="form-label">秒</label>
+                                <input type="text" class="form-control" id="cron-second" placeholder="0">
+                            </div>
+                            <div class="col-md-2 mb-3">
                                 <label for="cron-minute" class="form-label">分</label>
                                 <input type="text" class="form-control" id="cron-minute" value="*">
                             </div>
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-2 mb-3">
                                 <label for="cron-hour" class="form-label">時</label>
                                 <input type="text" class="form-control" id="cron-hour" value="*">
                             </div>
-                            <div class="col-md-4 mb-3">
+                            <div class="col-md-2 mb-3">
+                                <label for="cron-day" class="form-label">日</label>
+                                <input type="text" class="form-control" id="cron-day" value="*">
+                            </div>
+                            <div class="col-md-2 mb-3">
+                                <label for="cron-month" class="form-label">月</label>
+                                <input type="text" class="form-control" id="cron-month" value="*">
+                            </div>
+                            <div class="col-md-2 mb-3">
                                 <label for="cron-day-of-week" class="form-label">曜日</label>
                                 <input type="text" class="form-control" id="cron-day-of-week" value="*">
                             </div>
                         </div>
+                        <div class="form-text mb-3">秒を空欄にすると、0 秒に実行します。</div>
                     </div>
 
                     <!-- Interval Fields -->
                     <div id="interval-fields" class="d-none">
                         <div class="row">
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md mb-3">
                                 <label for="interval-weeks" class="form-label">週</label>
                                 <input type="number" class="form-control" id="interval-weeks" value="0">
                             </div>
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md mb-3">
                                 <label for="interval-days" class="form-label">日</label>
                                 <input type="number" class="form-control" id="interval-days" value="0">
                             </div>
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md mb-3">
                                 <label for="interval-hours" class="form-label">時</label>
                                 <input type="number" class="form-control" id="interval-hours" value="0">
                             </div>
-                            <div class="col-md-3 mb-3">
+                            <div class="col-md mb-3">
                                 <label for="interval-minutes" class="form-label">分</label>
                                 <input type="number" class="form-control" id="interval-minutes" value="5">
+                            </div>
+                            <div class="col-md mb-3">
+                                <label for="interval-seconds" class="form-label">秒</label>
+                                <input type="number" class="form-control" id="interval-seconds" value="0">
                             </div>
                         </div>
                     </div>

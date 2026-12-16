@@ -81,6 +81,8 @@ document.addEventListener('DOMContentLoaded', async function () {
         const inputId = `param-${param.name}`;
         const isJson = param.type.includes('Dict') || param.type.includes('List');
         const isBool = param.type.toLowerCase().includes('bool');
+        // メール本文など、複数行の長文を書く欄は textarea にする
+        const isLongText = param.name === 'body';
 
         if (isBool) {
             input = document.createElement('input');
@@ -90,6 +92,11 @@ document.addEventListener('DOMContentLoaded', async function () {
             input = document.createElement('textarea');
             input.rows = 3;
             input.placeholder = `Enter JSON for ${param.name}`;
+            input.className = 'form-control';
+            input.dataset.json = 'true';
+        } else if (isLongText) {
+            input = document.createElement('textarea');
+            input.rows = 6;
             input.className = 'form-control';
         } else {
             input = document.createElement('input');
@@ -219,7 +226,7 @@ document.addEventListener('DOMContentLoaded', async function () {
 
                     if (input.type === 'checkbox') {
                         input.checked = !!value;
-                    } else if (input.tagName === 'TEXTAREA') {
+                    } else if (input.tagName === 'TEXTAREA' && input.dataset.json === 'true') {
                         input.value = value != null ? JSON.stringify(value, null, 2) : '';
                     } else {
                         if (typeof value === 'object' && value !== null) {
@@ -364,7 +371,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                     let value;
                     if (input.type === 'checkbox') {
                         value = input.checked;
-                    } else if (input.tagName === 'TEXTAREA') {
+                    } else if (input.tagName === 'TEXTAREA' && input.dataset.json === 'true') {
                         value = parseJsonInput(input.value, param.name, param.type.includes('List') ? [] : {});
                     } else {
                         value = input.value;
